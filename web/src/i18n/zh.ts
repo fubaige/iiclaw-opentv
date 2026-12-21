@@ -19,7 +19,7 @@ export const zh = {
     step: '逐步确认', auto: '自动放行', change: '点击切换确认策略', unread: (count: number) => `${count} 条未读`,
   },
   desktopControls: { projects: '已打开的项目', model: '模型名称', script: '建模脚本' },
-  transcriptionUnavailable: '语音识别不可用。请设置 OPENTV_VOICE_WHISPER_URL 后重启，或使用文字输入。',
+  transcriptionUnavailable: '语音识别不可用。请登录站点账号，或在本地模型库启用语音识别模型，或使用文字输入。',
   agentFeedback: {
     dshEmpty: 'DSH 未返回回复，也未完成任何工具调用。请重试。',
     dshPartial: 'DSH 回复不完整。',
@@ -460,6 +460,17 @@ export const zh = {
         },
       ],
     },
+  },
+  videoSpec: {
+    duration: '视频时长',
+  },
+  seedanceFrames: {
+    label: '生成帧数（可选）',
+    title: 'frames 与时长二选一，须满足 25+4n（范围 29~289，例如 29/33/37…289）',
+    useDuration: '改用时长',
+    placeholder: '如 29 / 33 / 289',
+    invalidEditExtend: '视频编辑/延长固定 ratio=adaptive、duration=-1（不能传 frames）。',
+    invalidRule: 'frames 须为 25+4n（29~289），如 29/33/37。',
   },
   voiceCompanion: voiceCompanionZh, openskydive: openskydiveZh, telemetry: zhTelemetry,
 } as const;

@@ -15,7 +15,8 @@ import { checkChargeAccount } from '../agents/charge.ts';
 import { MissingProviderCredentialsError, VideoPendingError, VideoRecoveryAccessError } from './errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import { resolveSpeechVoice } from '../../shared/model-capabilities.ts';
-import { documentedVideoModelModes } from '../../shared/video-model-modes.ts';
+import { documentedVideoAspectRatios, documentedVideoModelModes, resolveDocumentedSeedanceRequest } from '../../shared/video-model-modes.ts';
+import { isOfficialVideoUpscalerId, officialVideoUpscalerFallback } from '../../shared/official-upscaler.ts';
 import { LinkError } from './link.ts';
 import { OpenDesignMediaError } from './opendesign.ts';
 const makeMediaError = (...args: ConstructorParameters<typeof OpenDesignMediaError>) => new OpenDesignMediaError(...args);
@@ -58,6 +59,7 @@ export interface OpenDesignVideoOptionsCompat {
   referenceImages?: Array<string | Buffer>;
   video?: string | Buffer;
   duration?: number;
+  frames?: number;
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;
@@ -102,6 +104,29 @@ export async function toOpenTvImageReference(input: string | Buffer): Promise<st
 export function buildOpenTvWorkspaceHeaders(workspaceId?: string): Record<string, string> {
   const trimmed = workspaceId?.trim();
   return trimmed ? { 'x-vela-workspace-id': trimmed } : {};
+}
+
+/**
+ * Convert a source video (Buffer, data URL, remote URL, or local file path)
+ * into a data URL / URL the gateway can persist to OSS before handing it to
+ * the video-edit / enhance upstreams.
+ */
+export async function toOpenTvVideoReference(input: string | Buffer): Promise<string> {
+  if (Buffer.isBuffer(input)) {
+    return `data:video/mp4;base64,${input.toString('base64')}`;
+  }
+  const raw = String(input ?? '').trim();
+  if (!raw) return '';
+  if (/^(https?:|data:)/i.test(raw)) return raw;
+  try {
+    const bytes = await readFile(raw);
+    const ext = path.extname(raw).toLowerCase();
+    const mime = ext === '.webm' ? 'video/webm'
+      : ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+    return `data:${mime};base64,${bytes.toString('base64')}`;
+  } catch {
+    return '';
+  }
 }
 
 // ---------- Catalog ----------
@@ -232,6 +257,19 @@ export function normalizeOpenTvModelRow(row: Record<string, unknown>): ModelDesc
   const modalityRaw = typeof row.modality === 'string' ? row.modality.trim().toLowerCase() : '';
   if (!modelId) return null;
   if (!['text', 'image', 'video', 'audio'].includes(modalityRaw)) return null;
+  // Official site "大模型画质增强" (eh-llm) is listed as the video upscaler so
+  // the canvas 高清放大 mode uses the same tool as the site's 高清超分 section.
+  if (isOfficialVideoUpscalerId(modelId)) {
+    const fallback = officialVideoUpscalerFallback();
+    const available = row.available !== false;
+    const name = String(row.name || fallback.name).trim() || fallback.name;
+    return {
+      ...fallback,
+      name,
+      displayName: name,
+      ...(available ? {} : { available: false }),
+    };
+  }
   const modality = modalityRaw as ModelModality;
   const kind = typeof row.kind === 'string' ? row.kind.trim() : undefined;
   const capsRaw = row.capabilities && typeof row.capabilities === 'object' ? row.capabilities as Record<string, unknown> : {};
@@ -274,6 +312,19 @@ export function normalizeOpenTvModelRow(row: Record<string, unknown>): ModelDesc
       ) {
         capabilities = { ...(capabilities ?? {}), maxInputImages: documentedVideo.maxReferenceImages };
       }
+      // Documented Seedance 2.x ratio list: rd-2.0-* has no 21:9 and no
+      // adaptive; rd-2.5/2.6 add 21:9 + adaptive (used only for first-frame,
+      // first-last-frame, edit and extend — see resolveDocumentedSeedanceRequest).
+      const documentedRatios = documentedVideoAspectRatios(modelId);
+      if (documentedRatios) {
+        capabilities = {
+          ...(capabilities ?? {}),
+          aspectRatios: documentedRatios,
+          defaultAspectRatio: (capabilities?.defaultAspectRatio && documentedRatios.includes(capabilities.defaultAspectRatio))
+            ? capabilities.defaultAspectRatio
+            : '16:9',
+        };
+      }
     } else {
       flags.supportsReferenceImages = true;
       flags.supportsFirstLastFrame = true;
@@ -295,6 +346,20 @@ export function normalizeOpenTvModelRow(row: Record<string, unknown>): ModelDesc
       }
       if (supportedModes.includes('first-last-frame-to-video') && !categories.includes('FIRST-LAST-FRAME')) {
         categories.push('FIRST-LAST-FRAME');
+      }
+      if (supportedModes.includes('video-to-video') && !categories.includes('VIDEO-TO-VIDEO')) {
+        categories.push('VIDEO-TO-VIDEO');
+      }
+      if (supportedModes.includes('video-extend') && !categories.includes('VIDEO-EXTEND')) {
+        categories.push('VIDEO-EXTEND');
+      }
+      // Seedance omni-reference edit/extend flag (used by the canvas/director to
+      // show the source-video ratio lock and gate extension).
+      if (
+        (documentedVideo.modes.includes('video-to-video') || documentedVideo.modes.includes('video-extend')) &&
+        capabilities
+      ) {
+        capabilities = { ...capabilities, supportsOmniReferenceExtend: true };
       }
     } else {
       supportedModes.push('text-to-video', 'image-to-video');
@@ -409,6 +474,20 @@ export async function listOpenTvModelsDetailed(
     if (modality && normalized.modality !== modality) continue;
     seen.add(normalized.id);
     models.push(normalized);
+  }
+  // The site gateway's catalog only advertises generation models. The official
+  // "大模型画质增强" video enhancer (eh-llm, the 高清超分 tool) is exposed as a
+  // first-class OpenTV video upscaler model so the canvas 高清放大 mode works
+  // with the signed-in account without requiring an AtlasCloud key.
+  if (!modality || modality === 'video') {
+    const upscalerId = officialVideoUpscalerFallback().id;
+    if (!seen.has(upscalerId)) {
+      const fallback = officialVideoUpscalerFallback();
+      models.push({
+        ...fallback,
+        providerId: 'opendesign-account',
+      });
+    }
   }
   void options;
   return { models, warnings };
@@ -561,28 +640,103 @@ export async function generateOpenTvImage(opts: {
 export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): Promise<{ buffers: Buffer[]; taskId: string; actualCostUsd?: number; resolution?: string; duration?: number }> {
   const session = await resolveOpenTvSession();
   if (!session) throw new MissingProviderCredentialsError('尚未登录站点账号，请先登录');
+  const modelId = stripOpenTvPrefix(opts.model);
+  const officialUpscale = isOfficialVideoUpscalerId(modelId);
+  if (officialUpscale) {
+    if (!opts.video) throw new Error('视频高清放大需要提供源视频（视频节点或上传源视频）。');
+    const target = String(opts.resolution ?? '1080p').trim().toLowerCase();
+    if (!['720p', '1080p', '2k', '4k'].includes(target)) {
+      throw new Error(`大模型画质增强仅支持目标分辨率 720p / 1080p / 2K / 4K，当前为「${opts.resolution || ''}」`);
+    }
+    await opts.beforeDispatch?.({ workspaceId: opts.workspaceId }, { resolution: target, durationSec: opts.duration });
+    checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+    currentGeneration()?.move('submit');
+    opts.onProgress?.(12, '已提交主系统，大模型画质增强处理中…');
+    const video = await toOpenTvVideoReference(opts.video);
+    if (!video) throw new Error('无法读取源视频文件，请重新上传或连接视频节点。');
+    const result = await submitAndPollTask('video', {
+      model: 'eh-llm',
+      prompt: String(opts.prompt ?? '').trim() || '视频高清放大',
+      video,
+      resolution: target,
+      duration: 0,
+    }, session, IICLAW_MEDIA_TASK_TIMEOUT_MS, opts.signal, opts.onProgress);
+    opts.onProgress?.(92, '画质增强完成，正在下载成片…');
+    const buffers: Buffer[] = [];
+    for (const url of result.urls) {
+      const response = await fetch(url, { signal: opts.signal ?? AbortSignal.timeout(120_000) });
+      if (!response.ok) throw new Error(`主系统增强视频下载失败（HTTP ${response.status}）`);
+      buffers.push(Buffer.from(await response.arrayBuffer()));
+    }
+    return { buffers, taskId: result.taskId, resolution: target };
+  }
   if (opts.mode === 'video-extend' && !opts.video) throw new Error('视频续写需要提供源视频。');
-  await opts.beforeDispatch?.({ workspaceId: opts.workspaceId }, { resolution: opts.resolution, durationSec: opts.duration });
+  if ((opts.mode === 'video-to-video' || opts.mode === 'video-extend') && !opts.video) {
+    throw new Error('视频编辑/视频延长需要提供源视频（视频节点或上传源视频）。');
+  }
+  const seedanceRequest = resolveDocumentedSeedanceRequest({
+    modelId,
+    mode: opts.mode,
+    aspectRatio: opts.aspectRatio,
+    duration: opts.duration,
+    frames: opts.frames,
+    hasSourceVideo: Boolean(opts.video),
+  });
+  await opts.beforeDispatch?.({ workspaceId: opts.workspaceId }, {
+    resolution: opts.resolution,
+    durationSec: seedanceRequest?.duration ?? opts.duration,
+  });
   checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
   currentGeneration()?.move('submit');
-  const modelId = stripOpenTvPrefix(opts.model);
   opts.onProgress?.(12, '已提交主系统，正在排队生成视频…');
   const firstFrame = opts.image ? await toOpenTvImageReference(opts.image) : '';
   const lastFrame = opts.lastImage ? await toOpenTvImageReference(opts.lastImage) : '';
   const referenceImages = (await Promise.all((opts.referenceImages ?? []).map(toOpenTvImageReference)))
     .filter(Boolean);
-  const result = await submitAndPollTask('video', {
-    model: modelId,
-    prompt: opts.prompt,
-    aspectRatio: opts.aspectRatio,
-    ratio: opts.aspectRatio,
-    duration: opts.duration,
-    resolution: opts.resolution,
-    generateAudio: opts.generateAudio,
-    ...(firstFrame ? { firstFrame } : {}),
-    ...(lastFrame ? { lastFrame } : {}),
-    ...(referenceImages.length ? { referenceImages } : {}),
-  }, session, IICLAW_MEDIA_TASK_TIMEOUT_MS, opts.signal, opts.onProgress);
+  // Source-video modes: Seedance edit/extend uses the source clip as the single
+  // reference video; other models (e.g. HappyWan V2V) still receive it as the
+  // source video field.
+  const sourceVideo = opts.video ? await toOpenTvVideoReference(opts.video) : '';
+  if (sourceVideo && (opts.mode === 'video-to-video' || opts.mode === 'video-extend') && !seedanceRequest) {
+    throw new Error('当前视频模型不支持视频编辑/延长。请切换为 Seedance 2.x（rd-2.0/2.5/2.6）模型。');
+  }
+  const body = seedanceRequest
+    ? {
+        model: modelId,
+        prompt: opts.prompt,
+        mode: seedanceRequest.mode,
+        aspectRatio: seedanceRequest.ratio,
+        ratio: seedanceRequest.ratio,
+        ...(seedanceRequest.omniReferenceTaskType
+          ? { omniReferenceTaskType: seedanceRequest.omniReferenceTaskType }
+          : {}),
+        ...(seedanceRequest.frames !== undefined
+          ? { frames: seedanceRequest.frames }
+          : { duration: seedanceRequest.duration }),
+        resolution: opts.resolution,
+        ...(opts.generateAudio !== undefined ? { generateAudio: opts.generateAudio } : {}),
+        ...(firstFrame ? { firstFrame } : {}),
+        ...(lastFrame ? { lastFrame } : {}),
+        ...(sourceVideo && seedanceRequest.omniReferenceTaskType ? { video: sourceVideo } : {}),
+        ...(!seedanceRequest.omniReferenceTaskType && referenceImages.length ? { referenceImages } : {}),
+      }
+    : {
+        model: modelId,
+        prompt: opts.prompt,
+        aspectRatio: opts.aspectRatio,
+        ratio: opts.aspectRatio,
+        duration: opts.duration,
+        resolution: opts.resolution,
+        generateAudio: opts.generateAudio,
+        ...(firstFrame ? { firstFrame } : {}),
+        ...(lastFrame ? { lastFrame } : {}),
+        ...(referenceImages.length ? { referenceImages } : {}),
+        ...(sourceVideo && (opts.mode === 'video-to-video' || opts.mode === 'video-extend') ? { video: sourceVideo } : {}),
+      };
+  const timeoutMs = opts.mode === 'video-to-video' || opts.mode === 'video-extend' || modelId.includes('rd-2.6')
+    ? 1_800_000
+    : IICLAW_MEDIA_TASK_TIMEOUT_MS;
+  const result = await submitAndPollTask('video', body, session, timeoutMs, opts.signal, opts.onProgress);
   opts.onProgress?.(92, '视频已生成，正在下载成片…');
   const buffers: Buffer[] = [];
   for (const url of result.urls) {

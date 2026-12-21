@@ -18,6 +18,7 @@ export interface OpenDesignVideoOptions {
   referenceImages?: Array<string | Buffer>;
   video?: string | Buffer;
   duration?: number;
+  frames?: number;
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;

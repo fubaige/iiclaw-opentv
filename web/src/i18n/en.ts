@@ -20,7 +20,7 @@ export const en = {
     unread: (count: number) => `${count} unread`,
   },
   desktopControls: { projects: 'Open projects', model: 'Model name', script: 'Model script' },
-  transcriptionUnavailable: 'Speech recognition unavailable. Set OPENTV_VOICE_WHISPER_URL and restart, or use text input.',
+  transcriptionUnavailable: 'Speech recognition unavailable. Sign in to your site account, enable a speech model in the local model library, or use text input.',
   agentFeedback: {
     dshEmpty: 'DSH returned no response and completed no tools. Try again.',
     dshPartial: 'The DSH response is incomplete.',
@@ -456,6 +456,17 @@ export const en = {
           text: 'On a rain-soaked rooftop a detective trades a memory chip for a clue about her missing sister. The client confesses, unaware that every billboard is broadcasting his words. Then the detective recognizes her sister in the crowd.' },
       ],
     },
+  },
+  videoSpec: {
+    duration: 'Duration',
+  },
+  seedanceFrames: {
+    label: 'Frames (optional)',
+    title: 'Frames replace duration; must satisfy 25+4n in the 29-289 range (29, 33, 37, ... 289).',
+    useDuration: 'Use duration',
+    placeholder: 'e.g. 29 / 33 / 289',
+    invalidEditExtend: 'Video edit/extend always uses ratio=adaptive and duration=-1 (frames are not accepted).',
+    invalidRule: 'Frames must satisfy 25+4n within 29-289 (29, 33, 37...).',
   },
   voiceCompanion: voiceCompanionEn, openskydive: openskydiveEn, telemetry: enTelemetry,
 } as const;

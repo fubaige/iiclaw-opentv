@@ -1,4 +1,5 @@
 import { atlasUpscalerId } from './atlas-upscaler.ts';
+import { isOfficialVideoUpscalerId, officialVideoUpscalerFallback } from './official-upscaler.ts';
 import { pointsToUsd, quoteModelPoints } from './points-pricing.ts';
 import type { CanvasNodeData, CostTier, ModelDescriptor, ModelModality, NodeType } from './types.ts';
 
@@ -596,8 +597,17 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUsd: 0.045,
     priceUnit: 'second',
     priceLabel: '$0.045/s',
-    supportedModes: ['image-to-video'],
+    supportedModes: ['text-to-video', 'image-to-video', 'first-last-frame', 'reference-to-video'],
+    capabilities: {
+      aspectRatios: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4'],
+      resolutions: ['480p', '720p'],
+      durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      defaultDuration: 5,
+    },
     defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    supportsReferenceImages: true,
+    supportsFirstLastFrame: true,
+    supportsAudioOutput: true,
     aliases: ['seedance-2.0', 'seedance-mini'],
   },
   {
@@ -607,16 +617,23 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     providerId: 'atlascloud',
     providerKind: 'atlascloud',
     modality: 'video',
-    categories: ['IMAGE-TO-VIDEO', 'FLAGSHIP', 'AUDIO-SYNC'],
+    categories: ['IMAGE-TO-VIDEO', 'FIRST-LAST-FRAME', 'REFERENCE-TO-VIDEO', 'FLAGSHIP', 'AUDIO-SYNC'],
     description: 'Fast flagship Seedance 2.5 with audio-video sync ($0.117/s).',
     costTier: 'flagship',
     priceUsd: 0.117,
     priceUnit: 'second',
     priceLabel: '$0.117/s',
-    supportedModes: ['image-to-video', 'first-last-frame'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p', generate_audio: true },
+    supportedModes: ['text-to-video', 'image-to-video', 'first-last-frame', 'reference-to-video'],
+    capabilities: {
+      aspectRatios: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['480p', '720p'],
+      durations: Array.from({ length: 27 }, (_, i) => i + 4),
+      defaultDuration: 5,
+    },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p', generate_audio: true },
     supportsAudioOutput: true,
     supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
     aliases: ['seedance-2.5-flash'],
   },
   {
@@ -626,16 +643,23 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     providerId: 'atlascloud',
     providerKind: 'atlascloud',
     modality: 'video',
-    categories: ['IMAGE-TO-VIDEO', 'FLAGSHIP', 'AUDIO-SYNC'],
+    categories: ['IMAGE-TO-VIDEO', 'FIRST-LAST-FRAME', 'REFERENCE-TO-VIDEO', 'FLAGSHIP', 'AUDIO-SYNC'],
     description: 'Flagship Seedance 2.5 reference benchmark ($0.125/s).',
     costTier: 'flagship',
     priceUsd: 0.125,
     priceUnit: 'second',
     priceLabel: '$0.125/s',
-    supportedModes: ['image-to-video', 'first-last-frame'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p', generate_audio: true },
+    supportedModes: ['text-to-video', 'image-to-video', 'first-last-frame', 'reference-to-video'],
+    capabilities: {
+      aspectRatios: ['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['480p', '720p', '1080p'],
+      durations: Array.from({ length: 27 }, (_, i) => i + 4),
+      defaultDuration: 5,
+    },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p', generate_audio: true },
     supportsAudioOutput: true,
     supportsFirstLastFrame: true,
+    supportsReferenceImages: true,
     aliases: ['seedance', 'seedance-2.5'],
     featured: true,
   },
@@ -987,12 +1011,28 @@ export function atlasUpscalerForNode(
 ) {
   const id = atlasUpscalerId(type, data);
   if (!id) return;
+  if (isOfficialVideoUpscalerId(id)) {
+    return (
+      models?.find(
+        (model) =>
+          model.providerKind === 'opendesign-account' &&
+          model.modality === 'video' &&
+          isOfficialVideoUpscalerId(model.id),
+      ) ?? officialVideoUpscalerFallback()
+    );
+  }
   return models?.find(model => model.id === id && model.providerKind === 'atlascloud') ?? findCuratedModel(id);
 }
 
 export function validUpscaleSpec(model: ModelDescriptor, resolution: unknown, outscale?: unknown): boolean {
   if (model.modality === 'image') {
     return resolution === undefined && (model.capabilities?.outscales ?? []).some(scale => scale === (outscale ?? 2));
+  }
+  if (isOfficialVideoUpscalerId(model.id)) {
+    const target = String(resolution ?? '1080p').trim().toLowerCase();
+    return (model.capabilities?.resolutions ?? []).some(
+      (value) => value.toLowerCase() === target,
+    ) && ['720p', '1080p', '2k', '4k'].includes(target);
   }
   const target = resolution ?? '1080p';
   return typeof target === 'string' && Boolean(model.capabilities?.resolutions?.some(

@@ -1113,8 +1113,14 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const effectiveModel = upscaler ?? mappedOpenDesignModel ?? currentModel;
   const scaleOptions = upscaler?.capabilities?.outscales;
   const invalidSpec = upscaler && !validUpscaleSpec(upscaler, node.data.resolution, node.data.outscale);
-  const invalidUpscale = invalidSpec || Boolean(upscaler && mappedOpenDesignModel);
-  const upscaleWarning = !invalidSpec && mappedOpenDesignModel
+  // The official account video upscaler (eh-llm) legitimately maps to itself in
+  // the OpenDesign catalog; only an AtlasCloud upscaler node colliding with an
+  // OpenDesign mapping is a real conflict.
+  const mappedUpscalerConflict = Boolean(
+    upscaler && mappedOpenDesignModel && upscaler.providerKind !== 'opendesign-account',
+  );
+  const invalidUpscale = invalidSpec || mappedUpscalerConflict;
+  const upscaleWarning = !invalidSpec && mappedUpscalerConflict
     ? (isZh ? '请配置 AtlasCloud 密钥或选择其他渠道的高清放大模型。' : 'Configure AtlasCloud or select another upscaler.')
     : scaleOptions
     ? (isZh ? '当前规格不支持，请重新选择放大倍率。' : 'Unsupported setting. Select a new scale.')
@@ -1680,7 +1686,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const displayedMode = modeOptions.find((mode) => mode.id === selectedMode) ?? modeOptions[0];
   const followsFirstFrame = arkMode === 'image-to-video' || arkMode === 'first-last-frame';
   const followsSourceVideo = node.type === 'video' && effectiveModel?.capabilities?.supportsOmniReferenceExtend &&
-    canonicalizeVideoMode(selectedMode) === 'video-extend';
+    (canonicalizeVideoMode(selectedMode) === 'video-extend' || canonicalizeVideoMode(selectedMode) === 'video-to-video');
   const aspectLock = followsSourceVideo
     ? { label: translations.workspace.matchSourceVideo, hint: translations.workspace.sourceVideoRatioHint }
     : followsFirstFrame

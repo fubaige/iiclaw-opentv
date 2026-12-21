@@ -4,6 +4,7 @@ import {
   OFFICIAL_DEFAULT_MODEL_BY_MODALITY,
 } from './model-defaults.ts';
 import { atlasUpscaler } from './atlas-upscaler.ts';
+import { documentedSeedanceVideoRules } from './video-model-modes.ts';
 import { canUseBuiltInVoice, speechSelection, type SpeechData } from './speech-selection.ts';
 import type {
   AspectRatio,
@@ -111,6 +112,28 @@ export function getAllowedAspectRatios(
     return [...DEFAULT_ASPECT_RATIOS];
   }
   if (nodeType === 'video') {
+    const seedance = documentedSeedanceVideoRules(model?.id);
+    if (seedance) {
+      const modeLower = (mode ?? '').trim().toLowerCase();
+      if (modeLower === 'upscale' || modeLower === 'video-upscale') return [];
+      const adaptiveAllowed = Boolean(model?.capabilities?.aspectRatios?.includes('adaptive'));
+      if (
+        adaptiveAllowed &&
+        (modeLower === 'first-last-frame' ||
+          modeLower === 'first_last_frame' ||
+          modeLower === 'first-last-frame-to-video' ||
+          modeLower === 'image-to-video' ||
+          modeLower === 'image_to_video' ||
+          modeLower === 'video-to-video' ||
+          modeLower === 'video_to_video' ||
+          modeLower === 'video-extend' ||
+          modeLower === 'video_extend' ||
+          modeLower === 'extend')
+      ) {
+        return ['auto'];
+      }
+      return [...seedance.concreteAspectRatios];
+    }
     if (model?.capabilities?.aspectRatios?.length) {
       const mapped = model.capabilities.aspectRatios.map((r) => (r === 'adaptive' ? 'auto' : r));
       return sortAspectRatios(mapped);
@@ -552,7 +575,8 @@ export function openDesignModelSupportsRequest(
   if (!requested) return true;
   const supported = openDesignSupportedModes(model, modality);
   if (requested === 'video-extend') {
-    return model.capabilities?.supportsOmniReferenceExtend === true && supported.has('video-to-video');
+    return supported.has('video-extend') ||
+      (model.capabilities?.supportsOmniReferenceExtend === true && supported.has('video-to-video'));
   }
   if (requested === 'video-to-video') {
     return supported.has('video-extend') || supported.has('video-to-video');
@@ -991,7 +1015,8 @@ export function modelMatchesMediaMode(
       return modes.includes('upscale') || cats.includes('VIDEO-UPSCALE') || cats.includes('UPSCALE');
     }
     if (normalized === 'video-to-video' || normalized === 'video_to_video' || normalized === 'v2v') {
-      return modes.includes('video-to-video') || cats.includes('VIDEO-TO-VIDEO');
+      return modes.includes('video-to-video') || cats.includes('VIDEO-TO-VIDEO') ||
+        modes.includes('video-extend') || cats.includes('VIDEO-EXTEND');
     }
     if (normalized === 'text-to-video') {
       return modes.includes('text-to-video') || cats.includes('TEXT-TO-VIDEO');
@@ -1067,6 +1092,7 @@ function pickFromScopedPool(
   modality: 'image' | 'video' | 'audio',
   isGenericMode: boolean,
   preferred?: string,
+  mode?: string,
 ): ModelDescriptor | undefined {
   if (scoped.length === 0) return undefined;
   if (preferred) {
@@ -1076,6 +1102,19 @@ function pickFromScopedPool(
   if (isGenericMode) {
     const defaultModel = scoped.find((m) => m.id === DEFAULT_MODEL_BY_MODALITY[modality]);
     if (defaultModel) return defaultModel;
+  }
+  // Preserve the dedicated preset for a requested generation mode when the pool
+  // also contains broader models (e.g. Seedance presets now advertise reference /
+  // edit support). Otherwise a featured general model would shadow the mode's
+  // dedicated preset (`minimax/h3-developer/text-to-video`,
+  // `minimax/h3-fast/reference-to-video`, `alibaba/happywan/video-extend`).
+  const normalizedMode = (mode ?? '').trim().toLowerCase();
+  if (normalizedMode && !GENERIC_DEFAULT_MODES.has(normalizedMode)) {
+    const dedicated = scoped.filter((m) => {
+      const modes = (m.supportedModes ?? []).map((s) => s.toLowerCase().replace(/_/g, '-'));
+      return modes.length === 1 && modes[0] === normalizedMode;
+    });
+    if (dedicated.length > 0) return dedicated.find((m) => m.featured) ?? dedicated[0];
   }
   return scoped.find((m) => m.featured) ?? scoped[0];
 }
@@ -1156,10 +1195,10 @@ export function selectMediaModel(
         ? credentialedOther.filter((m) => modelMatchesMediaMode(m, modality, normalizedMode))
         : credentialedOther;
       if (otherMatches.length > 0) {
-        return pickFromScopedPool(otherMatches, modality, isGenericMode, preferred);
+        return pickFromScopedPool(otherMatches, modality, isGenericMode, preferred, normalizedMode);
       }
       if (!isSpecialized) {
-        return pickFromScopedPool(credentialedOther, modality, isGenericMode, preferred);
+        return pickFromScopedPool(credentialedOther, modality, isGenericMode, preferred, normalizedMode);
       }
     }
 
@@ -1180,7 +1219,7 @@ export function selectMediaModel(
               m.providerKind !== 'opendesign-account' &&
               modelMatchesMediaMode(m, modality, normalizedMode),
           );
-    return pickFromScopedPool(specializedMatches, modality, isGenericMode, preferred);
+    return pickFromScopedPool(specializedMatches, modality, isGenericMode, preferred, normalizedMode);
   }
 
   const pool = availablePool.length > 0 ? availablePool : allModalityModels;
@@ -1191,5 +1230,5 @@ export function selectMediaModel(
     return undefined;
   }
   const scoped = modeMatches.length > 0 ? modeMatches : pool;
-  return pickFromScopedPool(scoped, modality, isGenericMode, preferred);
+  return pickFromScopedPool(scoped, modality, isGenericMode, preferred, normalizedMode);
 }

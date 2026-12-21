@@ -34,7 +34,7 @@ export function useVoiceInput(engine: OpenSkydiveSttEngine, locale: string) {
       if (!status) {
         setMicNotice('unreachable');
       } else if ((engine === 'duplex' && status.amphionLiveReady && status.amphionLiveWsUrl) ||
-          ((engine === 'stream' || engine === 'duplex') && canTryStreaming(status)) || status.sensevoiceReady || status.whisperReady) {
+          ((engine === 'stream' || engine === 'duplex') && canTryStreaming(status)) || status.sensevoiceReady || status.whisperReady || status.officialAsrReady) {
         await start(status, signal);
       } else {
         setMicNotice(status.transcriptionConfigured ? 'unreachable' : 'model');

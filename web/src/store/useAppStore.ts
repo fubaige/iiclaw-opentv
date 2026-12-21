@@ -52,6 +52,7 @@ import {
   reconcileEdgesForNodeMode,
   resolveConnectionPlan,
 } from '@shared/canvas-ports';
+import { IICLAW_OFFICIAL_PROVIDER_ID, LEGACY_OPENDESIGN_ACCOUNT_VISIBLE } from '@shared/account-provider';
 import { initialModels } from '../platform/initialModels';
 import { DEFAULT_MODEL_BY_MODALITY } from '@shared/model-defaults';
 import { atlasUpscalerId } from '@shared/atlas-upscaler';
@@ -139,7 +140,6 @@ export type SettingsSection =
   | 'general'
   | 'appearance'
   | 'privacy'
-  | 'help'
   | 'about';
 
 export function normalizeSettingsSection(section?: string): SettingsSection {
@@ -177,10 +177,9 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
     case 'privacy':
     case 'computer':
       return 'privacy';
+    case 'about':
     case 'help':
     case 'feedback':
-      return 'help';
-    case 'about':
       return 'about';
     default:
       return 'general';
@@ -1910,7 +1909,7 @@ function createAppStore(
         const providers = get().providers;
         const enabledLegacy = providers.some((p) => p.kind === 'opendesign-account' && p.enabled);
         const enabledOfficial = providers.some((p) => p.kind === 'iiclaw-official' && p.enabled);
-        const providerId = enabledLegacy && !enabledOfficial ? 'opendesign-account' : 'iiclaw-official';
+        const providerId = enabledLegacy && !enabledOfficial && LEGACY_OPENDESIGN_ACCOUNT_VISIBLE ? 'opendesign-account' : 'iiclaw-official';
         const request = capabilities.providerAccounts
           ? providerAccountSnapshot(capabilities, providerId)
           : accountSnapshot(capabilities, undefined, providerId === 'opendesign-account' ? providerId : undefined);
@@ -3818,7 +3817,7 @@ function createAppStore(
       provider_kind: saved.kind,
       enabled: saved.enabled,
     });
-    const savedIsAccount = saved.kind === 'iiclaw-official' || saved.kind === 'opendesign-account';
+    const savedIsAccount = saved.kind === 'iiclaw-official' || (LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && saved.kind === 'opendesign-account');
     set((state) => ({
       providers: state.providers.some((p) => p.id === saved.id)
         ? state.providers.map((p) => {
@@ -3898,6 +3897,7 @@ function createAppStore(
 
   activeAccountProvider: () => {
     const state = get();
+    if (!LEGACY_OPENDESIGN_ACCOUNT_VISIBLE) return IICLAW_OFFICIAL_PROVIDER_ID;
     const enabled = state.providers.filter((p) => p.enabled && (p.kind === 'iiclaw-official' || p.kind === 'opendesign-account'));
     const pinned = enabled.find((p) => p.id === state.activeAccountProviderId);
     if (pinned) return pinned.id;
@@ -3934,7 +3934,7 @@ function createAppStore(
       get().pushToast(err instanceof Error ? err.message : 'Failed to switch account interface', 'error');
       return;
     }
-    set({ activeAccountProviderId: providerId });
+    set({ activeAccountProviderId: LEGACY_OPENDESIGN_ACCOUNT_VISIBLE ? providerId : IICLAW_OFFICIAL_PROVIDER_ID });
     stopLoginPoll?.();
     await get().refreshProviderAccount(providerId, true);
     await get().refreshModels({ refresh: true });

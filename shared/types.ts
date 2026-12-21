@@ -375,6 +375,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   resolution?: string;
   outscale?: number;
   durationSec?: number;
+  frames?: number;
   generateAudio?: boolean;
   batchCount?: number;
   imageBackground?: 'auto' | 'opaque' | 'transparent';

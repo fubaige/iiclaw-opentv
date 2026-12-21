@@ -9,6 +9,8 @@ export interface VoiceStatus {
   sensevoiceReady?: boolean;
   whisperReady: boolean;
   transcriptionConfigured?: boolean;
+  officialAsrReady?: boolean;
+  officialAsrModel?: string;
   livekitEouReady?: boolean;
   dexterReady?: boolean;
   localSttName?: string;

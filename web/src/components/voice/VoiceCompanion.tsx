@@ -2617,7 +2617,7 @@ export function VoiceCompanion({ position, startListening, temporaryExpansion, o
         setMicNotice('microphone');
         return;
       }
-      if (!status.sensevoiceReady && !status.whisperReady) return setMicNotice('unreachable');
+      if (!status.sensevoiceReady && !status.whisperReady && !status.officialAsrReady) return setMicNotice('unreachable');
       await startWhisperStt(signal);
       if (!signal.aborted) setSttEngine('local');
     }
@@ -2692,7 +2692,7 @@ export function VoiceCompanion({ position, startListening, temporaryExpansion, o
       if (signal.aborted) return;
       if ((sttEngine === 'stream' || sttEngine === 'duplex') && canTryStreaming(status)) {
         await startStreamingAsr(status, signal);
-      } else if (status.sensevoiceReady || status.whisperReady) {
+      } else if (status.sensevoiceReady || status.whisperReady || status.officialAsrReady) {
         await startWhisperStt(signal);
         if (!signal.aborted && sttEngine === 'stream') setSttEngine('local');
       } else setMicNotice('unreachable');

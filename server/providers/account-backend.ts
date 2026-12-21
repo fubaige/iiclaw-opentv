@@ -11,6 +11,7 @@
  * provider is used for generation.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { LEGACY_OPENDESIGN_ACCOUNT_VISIBLE } from '../../shared/account-provider.ts';
 
 export type AccountBackend = 'iiclaw' | 'opendesign';
 
@@ -22,6 +23,7 @@ export function setAccountBackend(backend: AccountBackend | null): void {
 }
 
 export function getAccountBackend(): AccountBackend {
+  if (!LEGACY_OPENDESIGN_ACCOUNT_VISIBLE) return 'iiclaw';
   const local = scoped.getStore();
   if (local) return local;
   if (active) return active;
@@ -34,7 +36,7 @@ export function withAccountBackend<T>(backend: AccountBackend, run: () => T): T 
 }
 
 export function backendForProviderId(providerId?: string | null): AccountBackend | undefined {
-  if (providerId === 'opendesign-account') return 'opendesign';
+  if (providerId === 'opendesign-account') return LEGACY_OPENDESIGN_ACCOUNT_VISIBLE ? 'opendesign' : 'iiclaw';
   if (providerId === 'iiclaw-official') return 'iiclaw';
   return undefined;
 }

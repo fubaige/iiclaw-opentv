@@ -50,21 +50,18 @@ test('pricing, help, canvas save, local generation and MP4 export', async ({ des
     start('pricing');
     await checkPricing(page, capture);
 
-    start('help');
-    // The native menu checks run in shell.spec.mjs.
-    // Windows uses a hidden title bar. Exercise the actual in-window Help and update entries.
+    // Windows uses a hidden title bar. Exercise the actual in-window update entry.
     await ui('sidebar-user-btn').click();
     await ui('locale-zh-btn').click();
     await ui('sidebar-settings-btn').click();
-    await ui('settings-nav-help').getByText('帮助', { exact: true }).click();
-    await page.getByRole('heading', { name: '帮助', exact: true }).waitFor();
-    await capture();
-
-    start('about');
+    assert.equal(await ui('settings-nav-help').count(), 0);
     await ui('settings-nav-about').click();
+    await page.getByRole('heading', { name: '关于 OpenTV', exact: true }).waitFor();
+    await capture();
     const hero = page.locator('.otv-sc-about-hero');
     await hero.getByRole('button', { name: /检查更新|Check for Updates/ }).waitFor();
     assert.equal(await hero.locator('.otv-sc-pill').innerText(), 'v' + version);
+    assert.equal(await page.getByText(/运行时环境|开源协议|^Runtime$|^License$/).count(), 0);
     await capture();
     await ui('settings-go-back').click();
 

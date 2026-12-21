@@ -9,7 +9,6 @@ import RiInformationLine from 'open-design-ui/icons/information-line';
 import RiMicLine from 'open-design-ui/icons/mic-line';
 import RiPaletteLine from 'open-design-ui/icons/palette-line';
 import RiPlugLine from 'open-design-ui/icons/plug-line';
-import RiQuestionLine from 'open-design-ui/icons/question-line';
 import RiSearchLine from 'open-design-ui/icons/search-line';
 import RiShieldLine from 'open-design-ui/icons/shield-line';
 import RiSlideshow3Line from 'open-design-ui/icons/slideshow-3-line';
@@ -22,8 +21,10 @@ import { useAppStore, type SettingsSection } from '../../store/useAppStore';
 
 type NavGroupKey = 'personal' | 'modelsConnections' | 'preferences' | 'resources';
 
+type NavItemId = SettingsSection;
+
 interface NavItemDef {
-  id: SettingsSection;
+  id: NavItemId;
   testId?: string;
   icon: typeof RiUserLine;
 }
@@ -63,7 +64,6 @@ const NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'resources',
     items: [
-      { id: 'help', icon: RiQuestionLine },
       { id: 'about', icon: RiInformationLine },
     ],
   },

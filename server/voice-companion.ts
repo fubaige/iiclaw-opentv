@@ -1,6 +1,7 @@
 import { BRAND } from '../shared/brand.ts';
 import { postSpeech, voiceReadiness } from './voice-readiness.ts';
 import { voiceServices } from './voice-services.ts';
+import { officialAsrAvailability, transcribeWithOfficialAsr } from './voice-official-asr.ts';
 import path from 'node:path';
 import { Hono, type Context } from 'hono';
 import { amphionEndpoint, amphionWorker, probeAmphionLiveStatus } from './amphion-live.ts';
@@ -1165,10 +1166,19 @@ export function voiceCompanionRoutes(providers?: ProviderService, env = voiceEnv
 
   routes.on(['GET', 'POST'], '/status', async (c) => {
     const speechOnly = c.req.query('speech') === '1';
-    const [streamingAsrReady, sensevoiceReady, whisperReady, livekitEouReady, dexterReady] =
-      await voiceReadiness(voice, c.req.raw, speechOnly);
-    const speech = { streamingAsrReady, streamingAsrWsUrl: streamingAsrWsUrl(), sensevoiceReady, whisperReady,
-      ...(voice.sensevoice || voice.whisper ? { transcriptionConfigured: true } : {}) };
+    const localReadiness = voiceReadiness(voice, c.req.raw, speechOnly);
+    const officialAsr = await officialAsrAvailability();
+    const [streamingAsrReady, sensevoiceReady, whisperReady, livekitEouReady, dexterReady] = await localReadiness;
+    const officialAsrReady = Boolean(officialAsr?.ready);
+    const speech = {
+      streamingAsrReady,
+      streamingAsrWsUrl: streamingAsrWsUrl(),
+      sensevoiceReady,
+      whisperReady,
+      ...(voice.sensevoice || voice.whisper || officialAsrReady ? { transcriptionConfigured: true } : {}),
+      ...(officialAsrReady ? { officialAsrReady: true } : {}),
+      ...(officialAsr?.model ? { officialAsrModel: officialAsr.model } : {}),
+    };
     const endpoint = amphionEndpoint(c.req.query('duplex') === '1', env);
     if (speechOnly && !endpoint) return c.json(speech);
     const amphion = await probeAmphionLiveStatus(endpoint, c.req.raw.signal, speechOnly);
@@ -1181,7 +1191,7 @@ export function voiceCompanionRoutes(providers?: ProviderService, env = voiceEnv
       ...speech,
       livekitEouReady,
       dexterReady,
-      localSttName: streamingAsrReady ? '流式Zipformer' : sensevoiceReady ? 'SenseVoice' : whisperReady ? 'Whisper' : 'none',
+      localSttName: streamingAsrReady ? '流式Zipformer' : sensevoiceReady ? 'SenseVoice' : whisperReady ? 'Whisper' : officialAsrReady ? '官方语音识别' : 'none',
       localMlxReady, localMlxModel: LOCAL_MLX_MODEL, amrReady, model: AMR_MODEL, visionModels,
       defaultVisionModel: pickDefaultVisionModelSpec(visionModels), platform: process.platform, ...amphion,
     });
@@ -1385,29 +1395,63 @@ export function voiceCompanionRoutes(providers?: ProviderService, env = voiceEnv
       // fail-open: Fall back to local Whisper server if SenseVoice is not running.
     }
 
-    if (!voice.whisper) return c.json({ error: 'Local transcription unavailable', text: '' }, 503);
-    const outbound = new FormData();
-    outbound.append('model', 'whisper-1');
-    outbound.append('file', new Blob([wavBytes], { type: 'audio/wav' }), 'audio.wav');
+    if (voice.whisper) {
+      const outbound = new FormData();
+      outbound.append('model', 'whisper-1');
+      outbound.append('file', new Blob([wavBytes], { type: 'audio/wav' }), 'audio.wav');
 
-    try {
-      const res = await postSpeech(voice.whisper, {
-        method: 'POST',
-        body: outbound,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        return c.json({ error: `whisper HTTP ${res.status}`, text: '' }, res.status === 503 ? 503 : 502);
+      try {
+        const res = await postSpeech(voice.whisper, {
+          method: 'POST',
+          body: outbound,
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { text?: string };
+          const text = cleanWhisperText(data.text || '');
+          return c.json({ text, ms: Math.round(performance.now() - t0), engine: 'whisper' });
+        }
+        // A configured but unreachable Whisper server may still yield to the signed-in official account.
+        const localError = `whisper HTTP ${res.status}`;
+        const official = await transcribeWithOfficialAsr(wavBytes, c.req.raw.signal).catch(() => null);
+        if (official) {
+          return c.json({
+            text: cleanWhisperText(official.text),
+            ms: Math.round(performance.now() - t0),
+            engine: 'mimo-v2.5-asr',
+            model: official.model,
+          });
+        }
+        return c.json({ error: localError, text: '' }, res.status === 503 ? 503 : 502);
+      } catch (err) {
+        // fail-open: Fall back to the official account when local Whisper is unreachable.
+        const official = await transcribeWithOfficialAsr(wavBytes, c.req.raw.signal).catch(() => null);
+        if (official) {
+          return c.json({
+            text: cleanWhisperText(official.text),
+            ms: Math.round(performance.now() - t0),
+            engine: 'mimo-v2.5-asr',
+            model: official.model,
+          });
+        }
+        return c.json(
+          { error: err instanceof Error ? err.message : 'local stt unreachable', text: '' },
+          503,
+        );
       }
-      const data = (await res.json()) as { text?: string };
-      const text = cleanWhisperText(data.text || '');
-      return c.json({ text, ms: Math.round(performance.now() - t0), engine: 'whisper' });
-    } catch (err) {
-      return c.json(
-        { error: err instanceof Error ? err.message : 'local stt unreachable', text: '' },
-        503,
-      );
     }
+
+    // No local endpoint: use the signed-in official account when a speech-capable model is available.
+    const official = await transcribeWithOfficialAsr(wavBytes, c.req.raw.signal).catch(() => null);
+    if (official) {
+      return c.json({
+        text: cleanWhisperText(official.text),
+        ms: Math.round(performance.now() - t0),
+        engine: 'mimo-v2.5-asr',
+        model: official.model,
+      });
+    }
+    return c.json({ error: 'Local transcription unavailable', text: '' }, 503);
   });
 
   routes.post('/turn', async (c) => {

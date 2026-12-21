@@ -10,6 +10,10 @@ import {
 import { DEFAULT_MODEL_BY_MODALITY } from '../../../../shared/model-defaults.ts';
 import { getModelPresentation } from '../../../../shared/model-presentation.ts';
 import {
+  OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION,
+  OFFICIAL_VIDEO_UPSCALER_ID,
+} from '../../../../shared/official-upscaler.ts';
+import {
   normalizeAudioMode,
   normalizeImageMode,
   normalizeVideoMode,
@@ -463,6 +467,46 @@ export function resolveNodeModeSwitchPatch({
       modelSupportsMode(currentModel, modality, targetMode)
         ? currentModel
         : undefined;
+
+    if (!targetModel && nodeType === 'video' && targetMode === 'upscale') {
+      // 高清放大 on the site account means the "大模型画质增强" (eh-llm) tool,
+      // not AtlasCloud Video Upscaler. Prefer the official account upscaler when
+      // the site account is enabled and signed in and the user has no Atlas key.
+      const officialEnabled = Boolean(
+        accountStatus?.signedIn &&
+          providers.some((p) => (p.kind === 'opendesign-account' || p.kind === 'iiclaw-official') && p.enabled),
+      );
+      const preferOfficialUpscaler = officialEnabled && (preferOpenDesign || !atlasHasKey);
+      const officialUpscaler = modalityModels.find(
+        (m) => m.providerKind === 'opendesign-account' && m.id === OFFICIAL_VIDEO_UPSCALER_ID,
+      );
+      if (preferOfficialUpscaler && officialUpscaler) {
+        patch.model = officialUpscaler.id;
+        patch.providerId = officialUpscaler.providerId;
+        patch.resolution = String(
+          nodeData.resolution && ['720p', '1080p', '2k', '4k'].includes(nodeData.resolution.toLowerCase())
+            ? nodeData.resolution.toLowerCase()
+            : OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION,
+        );
+        targetModel = officialUpscaler;
+      } else if (preferOfficialUpscaler && !atlasHasKey) {
+        patch.model = OFFICIAL_VIDEO_UPSCALER_ID;
+        patch.providerId = 'iiclaw-official';
+        patch.resolution = OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION;
+        targetModel = {
+          id: OFFICIAL_VIDEO_UPSCALER_ID,
+          name: '大模型画质增强',
+          displayName: '大模型画质增强',
+          providerId: 'iiclaw-official',
+          providerKind: 'opendesign-account',
+          modality: 'video',
+          categories: ['VIDEO-UPSCALE'],
+          costTier: 'standard',
+          supportedModes: ['upscale'],
+          capabilities: { resolutions: ['720p', '1080p', '2k', '4k'], defaultResolution: OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION },
+        };
+      }
+    }
 
     if (!targetModel) {
       let picked: ModelDescriptor | undefined;

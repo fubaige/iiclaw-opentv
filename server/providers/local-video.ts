@@ -1,4 +1,4 @@
-import { probeH3cWeights, readH3Output } from './h3-cli.ts';
+import { probeH3cWeights, readH3Output, resolveH3cExecutable } from './h3-cli.ts';
 import { localFailure, localFileFailure, localResponseError } from './local-diagnostics.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { reserveH3 } from '../storage-maintenance.ts';
@@ -213,7 +213,7 @@ function resolveH3cPaths(baseUrl?: string, notes?: string): { bin: string; model
     modelDir = path.join(defaultInstallDir, 'models', 'MiniMax-H3');
   }
 
-  return { bin, modelDir };
+  return { bin: resolveH3cExecutable(bin), modelDir };
 }
 
 export async function testLocalVideoConnection(
@@ -248,7 +248,7 @@ export async function testLocalVideoConnection(
       const weightsPresent = bin === bundledH3 || await probeH3cWeights(bin, modelDir);
       return {
         ok: weightsPresent,
-        message: weightsPresent ? 'h3.c ready' : 'h3.c binary connected, but model weights are missing or failed verification.',
+        message: weightsPresent ? 'h3.c ready' : 'h3.c binary connected, but model weights are missing, empty, or failed verification.',
         modelCount: weightsPresent ? modelCount : 0,
         latencyMs: Date.now() - startedAt,
       };
@@ -614,7 +614,9 @@ function extractComfyOutputs(
       if (!Array.isArray(list)) continue;
       for (const item of list) {
         if (item && typeof item === 'object' && typeof (item as ComfyHistoryOutputItem).filename === 'string') {
-          found.push(item as ComfyHistoryOutputItem);
+          const candidate = item as ComfyHistoryOutputItem;
+          const key = `${candidate.type || 'output'}\0${candidate.subfolder || ''}\0${candidate.filename}`;
+          if (!found.some((existing) => `${existing.type || 'output'}\0${existing.subfolder || ''}\0${existing.filename}` === key)) found.push(candidate);
         }
       }
     }
@@ -706,13 +708,17 @@ async function runComfyPromptAndDownload(opts: {
 
   const outputItems = extractComfyOutputs(completedEntry, opts.preferImages);
   const outputs: LocalMediaOutput[] = [];
-  let downloadFailure: Error | undefined;
+  let formalDownloadFailure: Error | undefined;
+  let invalidFormalOutput: Error | undefined;
+  let tempDownloadFailure: Error | undefined;
   for (const item of outputItems) {
     const filename = item.filename!;
+    const itemType = item.type || 'output';
+    const isPreview = itemType !== 'output';
     const qs = new URLSearchParams({
       filename,
       subfolder: item.subfolder || '',
-      type: item.type || 'output',
+      type: itemType,
     });
     const viewUrl = `${opts.baseUrl}/view?${qs.toString()}`;
     let buffer: Buffer;
@@ -733,16 +739,30 @@ async function runComfyPromptAndDownload(opts: {
       // A temporary preview can expire or disconnect independently of the result.
       opts.signal?.throwIfAborted();
       if (!(error instanceof Error)) throw error;
-      downloadFailure ??= error;
+      if (isPreview) tempDownloadFailure ??= error;
+      else formalDownloadFailure ??= error;
       continue;
     }
     const mimeType = matchingComfyMime(buffer, header, filename, opts.preferImages);
-    if (!mimeType) continue;
+    if (!mimeType) {
+      const declaredTarget = matchingComfyMime(Buffer.from([0]), null, filename, opts.preferImages) ||
+        matchingComfyMime(Buffer.from([0]), header, '', opts.preferImages);
+      if (!isPreview && (declaredTarget || !matchingComfyMime(buffer, header, filename, !opts.preferImages))) {
+        invalidFormalOutput ??= new Error('Invalid local output media');
+      }
+      continue;
+    }
     outputs.push({ buffer, mimeType, sourceUrl: viewUrl });
   }
-
   if (!outputs.length) {
-    if (downloadFailure) throw downloadFailure;
+    if (formalDownloadFailure) throw formalDownloadFailure;
+    if (invalidFormalOutput) {
+      throw Object.assign(new Error('Local generation completed without usable output'), {
+        code: 'LOCAL_OUTPUT_INVALID',
+        cause: invalidFormalOutput,
+      });
+    }
+    if (tempDownloadFailure) throw tempDownloadFailure;
     const kind = opts.preferImages ? 'image' : 'video';
     throw Object.assign(new Error(`Local generation completed without usable ${kind} output`), {
       code: 'LOCAL_OUTPUT_INVALID',
@@ -923,9 +943,23 @@ async function generateViaH3cCli(opts: LocalVideoGenerationOptions): Promise<Loc
   const { width, height } = computeH3cDimensions(opts.aspectRatio, opts.resolution);
   const fps = 24;
   const frames = Math.min(362, Math.max(5, Math.round((opts.duration ?? 5) * fps)));
-  await opts.beforeDispatch?.();
   const binDir = path.dirname(bin);
   const cwd = binDir && binDir !== '.' && existsSync(binDir) ? binDir : undefined;
+
+  if (bin !== bundledH3) {
+    try {
+      if (!(await probeH3cWeights(bin, modelDir, { signal: opts.signal }))) {
+        throw localFailure(new Error('h3.c binary connected, but model weights are missing, empty, or failed verification.'), 'weights');
+      }
+    } catch (error) {
+      const errorInfo = error as NodeJS.ErrnoException;
+      if (errorInfo.syscall === 'spawn' || String(errorInfo.syscall ?? '').startsWith('spawn ')) {
+        throw localFailure(new Error('h3.c binary could not be started.'), 'executable');
+      }
+      throw error;
+    }
+  }
+  await opts.beforeDispatch?.();
 
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'opentv-h3c-'));
   try {

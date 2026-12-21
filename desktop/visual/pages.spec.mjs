@@ -65,7 +65,6 @@ for (const [name, path, selector, theme] of [
   ['home', '/', '[data-testid="new-canvas-card"]', 'light'],
   ['projects', '/projects', '[data-testid="project-card-film"]', 'dark'],
   ['about', '/settings/about', '.otv-sc-about-hero', 'light'],
-  ['help', '/settings/help', '.otv-sc-page-title', 'dark'],
   ['canvas', '/projects/film/canvas/scene', '.otv-rail', 'dark'],
 ]) {
   test(name + ' in ' + theme + ' mode', async ({ page }) => {

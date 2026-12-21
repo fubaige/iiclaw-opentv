@@ -29,7 +29,6 @@ export const settingsNav = {
         general: '通用',
         appearance: '外观',
         privacy: '隐私与数据',
-        help: '帮助',
         about: `关于 ${BRAND.displayName}`,
       },
       keywords: {
@@ -44,7 +43,6 @@ export const settingsNav = {
         general: 'general language locale canvas shortcuts followups 通用 语言 画布 快捷键',
         appearance: 'appearance theme dark light system 外观 主题 深色 浅色',
         privacy: 'privacy & data telemetry diagnostics zip ffmpeg local folder 隐私与数据 隐私 数据 诊断',
-        help: 'help docs feedback support community feishu 帮助 反馈 社区 飞书交流群',
         about: `about ${DISPLAY_NAMES.join(' ').toLowerCase()} version open source license 关于 ${DISPLAY_NAMES.join(' ')} 关于 版本`,
       },
     },
@@ -76,7 +74,6 @@ export const settingsNav = {
         general: 'General',
         appearance: 'Appearance',
         privacy: 'Privacy & data',
-        help: 'Help',
         about: `About ${BRAND.displayName}`,
       },
       keywords: {
@@ -91,7 +88,6 @@ export const settingsNav = {
         general: 'general language locale canvas shortcuts followups 通用 语言 画布 快捷键',
         appearance: 'appearance theme dark light system 外观 主题 深色 浅色',
         privacy: 'privacy & data telemetry diagnostics zip ffmpeg local folder 隐私与数据 隐私 数据 诊断',
-        help: 'help docs feedback support community discord 帮助 反馈',
         about: `about ${DISPLAY_NAMES.join(' ').toLowerCase()} version open source license 关于 ${DISPLAY_NAMES.join(' ')} 关于 版本`,
       },
     },

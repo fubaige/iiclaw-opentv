@@ -191,6 +191,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
     aspectRatio?: AspectRatio;
     resolution?: string;
     durationSec?: number;
+    frames?: number;
     generateAudio?: boolean;
     firstFramePath?: string;
     lastFramePath?: string;
@@ -2922,6 +2923,7 @@ export class WorkflowExecutor {
             audioPath: isLipsync ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
+            frames: effectiveNode.data.frames,
             seed: batchSeed,
             idempotencyKey: batchCount > 1 ? `${executionIdempotencyKey}-b${batchIdx}` : executionIdempotencyKey,
             queueTicket: sharedQueueTicket,

@@ -99,6 +99,22 @@ function writeIco(pngFrames, file) {
   writeFileSync(file, Buffer.concat([header, ...entries, ...pngFrames.map((f) => f.buffer)]));
 }
 
+/** Modern ICNS container with PNG payloads (`icp4`…`ic10`). Cross-platform,
+ *  so brand sync on Windows still replaces the macOS app icon. */
+function writeIcns(pngFrames, file) {
+  const chunks = pngFrames.map(({ type, buffer }) => {
+    const chunk = Buffer.alloc(8);
+    chunk.write(type, 0, 4, 'ascii');
+    chunk.writeUInt32BE(8 + buffer.length, 4);
+    return Buffer.concat([chunk, buffer]);
+  });
+  const body = Buffer.concat(chunks);
+  const header = Buffer.alloc(8);
+  header.write('icns', 0, 4, 'ascii');
+  header.writeUInt32BE(8 + body.length, 4);
+  writeFileSync(file, Buffer.concat([header, body]));
+}
+
 async function main() {
   let sharp;
   try {
@@ -162,23 +178,50 @@ async function main() {
     [16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, buffer: raster[size] || raster[256] })),
     path.join(desktopBuild, 'icon.ico')
   );
-  // macOS icns: only when the platform tool is available; otherwise keep the PNG.
+  // macOS icns: write PNG-based ICNS directly so Windows brand sync replaces the
+  // app icon too; prefer iconutil on macOS when it is available.
   let icon = 'icon.ico';
-  if (process.platform === 'darwin') {
-    try {
-      const { execFileSync } = await import('node:child_process');
-      const iconset = path.join(desktopBuild, 'icon.iconset');
-      mkdirSync(iconset, { recursive: true });
-      const map = { 16: 'icon_16x16.png', 32: 'icon_16x16@2x.png', 32: 'icon_32x32.png', 64: 'icon_32x32@2x.png', 128: 'icon_128x128.png', 256: 'icon_128x128@2x.png', 256: 'icon_256x256.png', 512: 'icon_256x256@2x.png', 512: 'icon_512x512.png', 1024: 'icon_512x512@2x.png' };
-      for (const [size, name] of Object.entries(map)) {
-        const buffer = await sharp(sourceForIcon, { density: 384 }).resize(Number(size), Number(size), { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-        await writeFile(path.join(iconset, name), buffer);
-      }
-      execFileSync('iconutil', ['-c', 'icns', iconset, '-o', path.join(desktopBuild, 'icon.icns')]);
-      icon = 'icon.icns';
-    } catch (error) {
-      console.warn(`[branding-sync] icon.icns skipped: ${error?.message || error}`);
+  const iconSizes = [
+    ['icp4', 16], ['ic11', 32], ['icp5', 32], ['ic12', 64], ['icp6', 64],
+    ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
+  ];
+  const icnsRaster = {};
+  try {
+    for (const size of new Set(iconSizes.map(([, size]) => size))) {
+      icnsRaster[size] = await sharp(sourceForIcon, { density: 384 })
+        .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
     }
+    let wroteViaIconutil = false;
+    if (process.platform === 'darwin') {
+      try {
+        const { execFileSync } = await import('node:child_process');
+        const iconset = path.join(desktopBuild, 'icon.iconset');
+        mkdirSync(iconset, { recursive: true });
+        const map = [
+          [16, 'icon_16x16.png'], [32, 'icon_16x16@2x.png'], [32, 'icon_32x32.png'], [64, 'icon_32x32@2x.png'],
+          [128, 'icon_128x128.png'], [256, 'icon_128x128@2x.png'], [256, 'icon_256x256.png'], [512, 'icon_256x256@2x.png'],
+          [512, 'icon_512x512.png'], [1024, 'icon_512x512@2x.png'],
+        ];
+        for (const [size, name] of map) {
+          await writeFile(path.join(iconset, name), icnsRaster[size]);
+        }
+        execFileSync('iconutil', ['-c', 'icns', iconset, '-o', path.join(desktopBuild, 'icon.icns')]);
+        wroteViaIconutil = true;
+      } catch (error) {
+        console.warn(`[branding-sync] iconutil skipped: ${error?.message || error}`);
+      }
+    }
+    if (!wroteViaIconutil) {
+      writeIcns(
+        iconSizes.map(([type, size]) => ({ type, buffer: icnsRaster[size] })),
+        path.join(desktopBuild, 'icon.icns')
+      );
+    }
+    icon = 'icon.icns';
+  } catch (error) {
+    console.warn(`[branding-sync] icon.icns skipped: ${error?.message || error}`);
   }
 
   const branding = brandFromSiteConfig(siteConfig, {

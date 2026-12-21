@@ -1,4 +1,5 @@
 import { BRAND } from '@shared/brand';
+import { LEGACY_OPENDESIGN_ACCOUNT_VISIBLE } from '@shared/account-provider';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiBroadcastLine from 'open-design-ui/icons/broadcast-line';
@@ -65,7 +66,7 @@ export function ModelProvidersSection() {
   const [modelLimit, setModelLimit] = useState(MODEL_BATCH_SIZE);
   const [providerQuery, setProviderQuery] = useState('');
   const [onlyConfigured, setOnlyConfigured] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>(() => providers[0]?.id ?? 'opendesign-account');
+  const [selectedId, setSelectedId] = useState<string>(() => providers.find(p => p.kind !== 'opendesign-account')?.id ?? 'iiclaw-official');
   const [creating, setCreating] = useState(false);
   const [creatingSubmitting, setCreatingSubmitting] = useState(false);
   const creatingSubmittingRef = useRef(false);
@@ -129,6 +130,7 @@ export function ModelProvidersSection() {
   const filteredProviders = useMemo(() => {
     const q = providerQuery.trim().toLowerCase();
     return providers.filter((p) => {
+      if (!LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && p.kind === 'opendesign-account') return false;
       if (onlyConfigured && !isConfigured(p)) return false;
       if (!q) return true;
       return [p.name, p.id, p.notes].some(value => value?.toLowerCase().includes(q));
@@ -834,7 +836,7 @@ export function ModelProvidersSection() {
               {/* Local MiniMax H3 dedicated inline setup & doctor card */}
               {activeProvider.kind === 'local-video' && <LocalH3Card />}
 
-              {(activeProvider.kind === 'opendesign-account' || activeProvider.kind === 'iiclaw-official') && (
+              {LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && (activeProvider.kind === 'opendesign-account' || activeProvider.kind === 'iiclaw-official') && (
                 <div className="otv-sc-card">
                   <div className="otv-sc-row">
                     <div className="otv-sc-row-info">

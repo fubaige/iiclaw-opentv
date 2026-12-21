@@ -134,7 +134,7 @@ import {
   type GetAccountStatusOptions, type StartLoginOptions,
 } from './opendesign.ts';
 import { backendForProviderId, setAccountBackend, withAccountBackend, type AccountBackend } from './account-backend.ts';
-import { IICLAW_OFFICIAL_PROVIDER_ID, OPENDESIGN_ACCOUNT_PROVIDER_ID, isAccountProviderId, isAccountProviderKind } from '../../shared/account-provider.ts';
+import { IICLAW_OFFICIAL_PROVIDER_ID, LEGACY_OPENDESIGN_ACCOUNT_VISIBLE, OPENDESIGN_ACCOUNT_PROVIDER_ID, isAccountProviderId, isAccountProviderKind } from '../../shared/account-provider.ts';
 import { DEFAULT_WAVESPEED_BASE_URL, generateWaveSpeedMedia, listWaveSpeedModels } from './wavespeed.ts';
 
 export interface CustomAgentConfig {
@@ -223,6 +223,7 @@ export interface VideoGenerationRequest {
   video?: string | Buffer;
   audio?: string | Buffer;
   duration?: number;
+  frames?: number;
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;
@@ -913,7 +914,7 @@ export class ProviderService {
     const next = providers.map(p => ({ ...p }));
     const iiclawItem = next.find(p => p.kind === IICLAW_OFFICIAL_PROVIDER_ID);
     const legacyItem = next.find(p => p.kind === OPENDESIGN_ACCOUNT_PROVIDER_ID);
-    const choice = explicit === 'opendesign' ? 'opendesign' : 'iiclaw';
+    const choice = LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && explicit === 'opendesign' ? 'opendesign' : 'iiclaw';
     if (iiclawItem && legacyItem) {
       iiclawItem.enabled = choice === 'iiclaw';
       legacyItem.enabled = choice === 'opendesign';
@@ -1036,8 +1037,8 @@ export class ProviderService {
 
   /** Switch the active account backend: `iiclaw` (default) or `opendesign` (Vela). */
   setAccountBackend(backend: 'iiclaw' | 'opendesign'): void {
-    this.accountBackend = backend;
-    setAccountBackend(backend);
+    this.accountBackend = LEGACY_OPENDESIGN_ACCOUNT_VISIBLE ? backend : 'iiclaw';
+    setAccountBackend(this.accountBackend);
     this.clearModelCatalogCache();
   }
 
@@ -1238,7 +1239,9 @@ export class ProviderService {
         if (otherIdx >= 0) existingList[otherIdx] = { ...existingList[otherIdx], enabled: false };
         // Enabling one interface disables the other and records the explicit choice.
         if (next.enabled) {
-          explicitInterface = id === IICLAW_OFFICIAL_PROVIDER_ID ? 'iiclaw' : 'opendesign';
+          explicitInterface = id === IICLAW_OFFICIAL_PROVIDER_ID
+            ? 'iiclaw'
+            : LEGACY_OPENDESIGN_ACCOUNT_VISIBLE ? 'opendesign' : 'iiclaw';
           this.accountBackend = explicitInterface;
           setAccountBackend(this.accountBackend);
         }
@@ -2547,6 +2550,10 @@ export class ProviderService {
     const rawProviderId = input.providerId?.trim() || (retainBinding && input.previousProviderId?.trim()) || '';
     const modeLower = (input.mode ?? '').trim().toLowerCase();
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
+      const upscaler = atlasUpscalerForNode(input.nodeType, input);
+      if (upscaler?.providerKind === 'opendesign-account') {
+        return { model: upscaler.id, providerId: this.activeAccountProviderId(await this.loadInternalProviders()) };
+      }
       return { model: rawModel || undefined, providerId: 'atlascloud' };
     }
 
@@ -3272,6 +3279,7 @@ export class ProviderService {
         referenceImages: req.referenceImages,
         video: req.video,
         duration: req.duration,
+        frames: req.frames,
         resolution: req.resolution,
         aspectRatio: req.aspectRatio,
         generateAudio: req.generateAudio,
@@ -3661,6 +3669,17 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         }
         const upscaler = atlasUpscalerForNode(type, data);
         if (upscaler) {
+          if (upscaler.providerKind === 'opendesign-account') {
+            // Official "大模型画质增强" (eh-llm) runs on the signed-in site account.
+            const { provider } = await service.resolveModel(rawModel || upscaler.id, modality, data.providerId, signal, context);
+            if (provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official') {
+              throw new ModelUnavailableError(upscaler.id, '请登录站点账号或明确选择其他渠道的高清放大模型。');
+            }
+            if (!validUpscaleSpec(upscaler, data.resolution, data.outscale)) {
+              throw new ModelUnavailableError(upscaler.id, '高清放大不支持当前规格，请重新选择输出分辨率。');
+            }
+            continue;
+          }
           const { provider } = await service.resolveModel(rawModel, modality, data.providerId, signal, context);
           if (provider.kind !== 'atlascloud') {
             throw new ModelUnavailableError(upscaler.id, '请配置 AtlasCloud 密钥或明确选择其他渠道的高清放大模型。');
@@ -3887,6 +3906,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       aspectRatio?: string;
       resolution?: string;
       durationSec?: number;
+      frames?: number;
       generateAudio?: boolean;
       firstFramePath?: string;
       lastFramePath?: string;
@@ -3939,6 +3959,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         video: input.videoPath,
         audio: input.audioPath,
         duration: input.durationSec,
+        frames: input.frames,
         resolution: input.resolution,
         aspectRatio: input.aspectRatio,
         generateAudio: input.generateAudio,

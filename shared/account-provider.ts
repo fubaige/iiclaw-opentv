@@ -9,6 +9,13 @@
 export const IICLAW_OFFICIAL_PROVIDER_ID = 'iiclaw-official';
 export const OPENDESIGN_ACCOUNT_PROVIDER_ID = 'opendesign-account';
 
+/**
+ * The legacy OpenDesign account implementation stays in the codebase, but it is
+ * hidden from the product UI so the official site gateway is the only account
+ * interface users see and use.
+ */
+export const LEGACY_OPENDESIGN_ACCOUNT_VISIBLE = false;
+
 export type AccountProviderKind = 'iiclaw-official' | 'opendesign-account';
 
 export function isAccountProviderKind(kind: string | undefined | null): kind is AccountProviderKind {

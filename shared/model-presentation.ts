@@ -1,4 +1,5 @@
 import h3Copy from './local-h3-copy.json' with { type: 'json' };
+import { documentedVideoModelModes } from './video-model-modes.ts';
 import type { ModelDescriptor } from './types.ts';
 import { isLocalCodingAgentModel } from './local-agent-models.ts';
 
@@ -59,6 +60,8 @@ export function getVideoAudioCapability(model?: Pick<ModelDescriptor, 'id' | 'na
   if (!model || model.modality !== 'video') return 'unsupported';
   const slug = bareSlug(model.id);
   const token = normalizeToken(model);
+  const documented = documentedVideoModelModes(model.id);
+  if (documented && !documented.audioOutput) return 'unsupported';
   if (ALWAYS_ON_AUDIO_SLUGS.has(slug) || /\bmagi-2\b|\bwan[- ]2\.7\b/.test(token)) {
     return 'always-on';
   }

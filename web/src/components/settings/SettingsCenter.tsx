@@ -1,6 +1,6 @@
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
-import { OPENTV_GITHUB_REPOSITORY } from '../../utils/githubRepository';
 import { BRAND } from '@shared/brand';
+import { LEGACY_OPENDESIGN_ACCOUNT_VISIBLE } from '@shared/account-provider';
 import { brandRechargeUrl } from '@shared/brand-runtime';
 import { TelemetrySettings } from './TelemetrySettings';
 import { UpdateStatusLine } from '../updates/UpdateStatusLine';
@@ -51,7 +51,6 @@ import { AttributedOutboundLink } from '../common/AttributedOutboundLink';
 import { AgentModelPicker } from '../agent/AgentModelPicker';
 import { McpClientAvatar, ModelAvatar, ProviderAvatar } from '../common/BrandIcons';
 import { HostedBillingSummary } from '../common/HostedBillingSummary';
-import { CommunityChat } from '../common/CommunityChat';
 import { LanguageSelect } from '../common/LanguageSelect';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { UsageView } from '../home/UsageView';
@@ -111,7 +110,7 @@ export function SettingsCenter() {
   const loginOpenDesign = useAppStore((s) => s.loginOpenDesign);
   const logoutOpenDesign = useAppStore((s) => s.logoutOpenDesign);
   const accountProviders = useMemo(
-    () => providers.filter((p) => p.kind === 'iiclaw-official' || p.kind === 'opendesign-account'),
+    () => providers.filter((p) => p.kind === 'iiclaw-official' || (LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && p.kind === 'opendesign-account')),
     [providers],
   );
   const updateUserSettings = useAppStore((s) => s.updateUserSettings);
@@ -274,12 +273,12 @@ export function SettingsCenter() {
               <h1 className="otv-sc-page-title">{isZh ? '账号' : 'Account'}</h1>
               <p className="otv-sc-page-desc">
                 {isZh
-                  ? '站点官方账号与 OpenDesign 账号各自独立登录、互不影响；同一时刻只调用当前启用接口的模型。'
-                  : 'The site account and the OpenDesign account sign in independently. Only the enabled interface is used for models.'}
+                  ? '登录站点官方账号，使用站点点数与站点模型。'
+                  : 'Sign in with your official site account to use site points and site models.'}
               </p>
             </div>
 
-            {standalone && accountProviders.length > 0 && (
+            {standalone && LEGACY_OPENDESIGN_ACCOUNT_VISIBLE && accountProviders.length > 1 && (
               <div className="otv-sc-card" data-testid="account-backend-card">
                 <div className="otv-sc-row">
                   <div className="otv-sc-row-info">
@@ -1656,93 +1655,6 @@ export function SettingsCenter() {
       );
     }
 
-    if (section === 'help') {
-      return (
-        <div className="otv-sc-page">
-          <div className="otv-sc-page-inner">
-            <div className="otv-sc-page-header">
-              <h1 className="otv-sc-page-title">{isZh ? '帮助' : 'Help'}</h1>
-              <p className="otv-sc-page-desc">
-                {isZh ? '文档、问题排查与社区支持入口。' : 'Documentation, troubleshooting, and community support.'}
-              </p>
-            </div>
-
-            <div className="otv-sc-card">
-              {[
-                {
-                  href: `${OPENTV_GITHUB_REPOSITORY}#readme`,
-                  label: isZh ? `${BRAND.displayName} 使用指南与案例` : `${BRAND.displayName} Guide & Examples`,
-                  description: isZh ? '了解短剧/漫剧无限画布管线、1/10 成本模型选型与 MCP 接入方式' : 'Learn infinite-canvas drama pipelines, 1/10th-cost model routing, and MCP setup.',
-                },
-                {
-                  href: `${OPENTV_GITHUB_REPOSITORY}/issues`,
-                  label: isZh ? '提交 Issue / 反馈建议' : 'Report an issue',
-                  description: isZh ? '在 GitHub 上提交 Bug 报告或新模型适配需求' : 'File a bug report or request new multimodal model integrations on GitHub.',
-                },
-              ].map(({ href, label, description }) => (
-                <a key={href} href={href} target="_blank" rel="noreferrer"
-                  className="otv-sc-row"
-                  style={{ textDecoration: 'none', color: 'inherit' }}
-                >
-                  <div className="otv-sc-row-info">
-                    <div className="otv-sc-row-label">{label}</div>
-                    <div className="otv-sc-row-desc">{description}</div>
-                  </div>
-                  <RiArrowRightUpLine size={15} color="var(--otv-text-3)" />
-                </a>
-              ))}
-
-              <div className="otv-sc-row">
-                <span className="otv-sc-row-label">{t.app.community}</span>
-                <CommunityChat />
-              </div>
-
-              {host.surface === 'desktop' && host.available(diagnostics) && (
-                <div className="otv-sc-row">
-                  <div className="otv-sc-row-info">
-                    <div className="otv-sc-row-label">{isZh ? '桌面应用日志' : 'Desktop logs'}</div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={async () => {
-                      const result = await host.invoke(diagnostics, 'openLogs');
-                      if (!result.ok) pushToast(isZh ? '无法打开日志文件夹。' : 'Unable to open the logs folder.', 'error');
-                    }}
-                  >
-                    {isZh ? '打开日志文件夹' : 'Open logs folder'}
-                  </Button>
-                </div>
-              )}
-              <div className="otv-sc-row">
-                <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '下载诊断日志' : 'Export diagnostic ZIP'}</div>
-                  <div className="otv-sc-row-desc">
-                    {isZh ? '提交问题时可附上脱敏后的诊断压缩包' : 'Attach a redacted diagnostics archive when reporting an issue.'}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={exportingDiagnostics}
-                  onClick={() => { void downloadDiagnostics(); }}
-                >
-                  <RiDownload2Line size={13} aria-hidden="true" />
-                  <span>
-                    {exportingDiagnostics
-                      ? (isZh ? '正在导出…' : 'Exporting…')
-                      : (isZh ? '导出 ZIP' : 'Export ZIP')}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
     // About OpenTV
     return (
       <div className="otv-sc-page">
@@ -1809,19 +1721,6 @@ export function SettingsCenter() {
                     : (isZh ? '检查更新' : 'Check for Updates')}
                 </Button>
               )}
-            </div>
-          </div>
-
-          <div className="otv-sc-card">
-            <div className="otv-sc-row">
-              <span className="otv-sc-row-label">{isZh ? '运行时环境' : 'Runtime'}</span>
-              <span className="otv-sc-row-desc" style={{ fontFamily: 'var(--otv-font-mono)' }}>
-                Local Node + ReactFlow + FFmpeg + MCP
-              </span>
-            </div>
-            <div className="otv-sc-row">
-              <span className="otv-sc-row-label">{isZh ? '开源协议' : 'License'}</span>
-              <span className="otv-sc-row-desc">Apache License 2.0</span>
             </div>
           </div>
         </div>

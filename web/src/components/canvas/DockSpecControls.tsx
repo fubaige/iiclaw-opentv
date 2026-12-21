@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import RiInformationLine from 'open-design-ui/icons/information-line';
 import { Button } from 'open-design-ui/button';
 import { cn } from 'open-design-ui/cn';
 import { Slider } from 'open-design-ui/slider';
 import { getModelPresentation } from '@shared/model-presentation';
 import { usdToPoints } from '@shared/points-pricing';
+import { documentedSeedanceVideoRules, isValidSeedanceFrames } from '@shared/video-model-modes';
 import type { AspectRatio, CanvasNode, ModelDescriptor, NodeTake } from '@shared/types';
 import { RatioGlyph } from './RatioGlyph';
+import { useI18n } from '../../store/useI18n';
 
 /** Cost label for a finished take: official points models show points, others show USD. */
 export function takeCostLabel(model: ModelDescriptor | undefined, costUsd: number): string {
@@ -105,6 +107,25 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
   onSelectAspectRatio,
 }) => {
   const [durPreview, setDurPreview] = useState<number | null>(null);
+  const t = useI18n();
+  const seedanceRules = documentedSeedanceVideoRules(effectiveModel?.id);
+  const activeFrames = seedanceRules && typeof node.data.frames === 'number' ? node.data.frames : undefined;
+  const [framesText, setFramesText] = useState<string>(() => (activeFrames !== undefined ? String(activeFrames) : ''));
+  useEffect(() => {
+    setFramesText(activeFrames !== undefined ? String(activeFrames) : '');
+  }, [activeFrames, effectiveModel?.id]);
+  const framesInvalid = framesText.trim() !== '' && !isValidSeedanceFrames(Number(framesText));
+  const commitFrames = () => {
+    const trimmed = framesText.trim();
+    if (!trimmed) {
+      if (node.data.frames !== undefined) onUpdateNode({ frames: undefined });
+      return;
+    }
+    const n = Number(trimmed);
+    if (isValidSeedanceFrames(n)) {
+      onUpdateNode({ frames: n });
+    }
+  };
   const ratioChoices = useMemo(
     () => buildRatioChoices(allowedAspectRatios, VIDEO_RATIO_ORDER),
     [allowedAspectRatios],
@@ -124,6 +145,7 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
   const audioCap = effectiveModel ? getModelPresentation(effectiveModel).audioCapability : 'toggle';
   const effectiveAudioOn = audioCap === 'always-on' ? true : audioCap === 'unsupported' ? false : Boolean(node.data.generateAudio);
   const batchCount = Math.max(1, Math.min(4, Math.round(node.data.batchCount ?? 1)));
+  const canonicalizeSelectedMode = (node.data.mode ?? '').trim().toLowerCase();
 
   return (
     <div className="otv-spec-panel">
@@ -224,13 +246,13 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
         <>
           <div className="otv-spec-section">
             <div className="otv-spec-label-row">
-              <span className="otv-spec-label">{isZh ? '视频时长' : 'Duration'}</span>
+              <span className="otv-spec-label">{t.videoSpec.duration}</span>
               <span className="otv-spec-readout">{activeDur}s</span>
             </div>
             {isContiguousRange ? (
               <div className="otv-duration-slider-wrap">
                 <Slider
-                  label={isZh ? '视频时长' : 'Duration'}
+                  label={t.videoSpec.duration}
                   min={minDur}
                   max={maxDur}
                   step={1}
@@ -275,7 +297,59 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
                 ))}
               </div>
             )}
+
           </div>
+
+          {seedanceRules && (
+            <div className="otv-spec-section" data-testid="seedance-frames-section">
+              <div className="otv-spec-label-row">
+                <span className="otv-spec-label otv-spec-label-with-info">
+                  <span>{t.seedanceFrames.label}</span>
+                  <span
+                    className="otv-spec-info-icon"
+                    title={t.seedanceFrames.title}
+                  >
+                    <RiInformationLine size={12} aria-hidden="true" />
+                  </span>
+                </span>
+                {activeFrames !== undefined && (
+                  <button
+                    type="button"
+                    className="otv-chip"
+                    onClick={() => {
+                      setFramesText('');
+                      onUpdateNode({ frames: undefined });
+                    }}
+                  >
+                    {t.seedanceFrames.useDuration}
+                  </button>
+                )}
+              </div>
+              <div className="otv-seg-row">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="otv-input"
+                  style={{ height: 28, fontSize: 'var(--od-text-xs)', width: 120 }}
+                  value={framesText}
+                  placeholder={t.seedanceFrames.placeholder}
+                  aria-invalid={framesInvalid}
+                  onChange={(e) => setFramesText(e.target.value.replace(/[^\d]/g, ''))}
+                  onBlur={commitFrames}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitFrames();
+                  }}
+                />
+              </div>
+              {framesInvalid && (
+                <div className="otv-spec-note">
+                  {seedanceRules.editExtend && (canonicalizeSelectedMode === 'video-to-video' || canonicalizeSelectedMode === 'video-extend')
+                    ? t.seedanceFrames.invalidEditExtend
+                    : t.seedanceFrames.invalidRule}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="otv-spec-section">
             <div className="otv-spec-label-row">
