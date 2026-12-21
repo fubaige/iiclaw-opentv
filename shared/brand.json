@@ -1,0 +1,27 @@
+{
+  "repository": {
+    "id": "1496612577",
+    "defaultSlug": "nexu-io/opentv"
+  },
+  "legacy": {
+    "displayNames": ["OpenDesign TV", "OpenTV"],
+    "candidateDisplayNames": ["OpenDesign TV Candidate", "OpenTV Candidate"],
+    "slugs": ["opendesign-tv", "opentv"],
+    "artifactPrefixes": ["OpenDesign-TV", "OpenTV"],
+    "macBundleNames": ["OpenDesign TV.app", "OpenTV.app"],
+    "candidateMacBundleNames": ["OpenDesign TV Candidate.app", "OpenTV Candidate.app"],
+    "macHelperNames": ["OpenDesign TV Helper", "OpenTV Helper"],
+    "archiveExtensions": ["odtv", "opentv.zip", "opendesign-tv.zip"],
+    "storagePrefixes": [
+      "opentv.",
+      "opentv_",
+      "opendesign.",
+      "opendesign_",
+      "opendesign-tv.",
+      "opendesign-tv_",
+      "od.opendesign.v1.",
+      "od.opendesign-tv.v1."
+    ],
+    "repositorySlugs": ["nexu-io/opendesign-tv", "nexu-io/opentv"]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "empty": {
+    "en-US": "DSH returned no text. Try generating again.",
+    "zh-CN": "DSH 未返回文本，请重新生成。"
+  },
+  "interrupted": {
+    "en-US": "DSH failed partway through text generation. Try generating again.",
+    "zh-CN": "DSH 文本生成中途失败，请重新生成。"
+  },
+  "failed": {
+    "en-US": "DSH text generation failed. Try generating again.",
+    "zh-CN": "DSH 文本生成失败，请重新生成。"
+  }
+}

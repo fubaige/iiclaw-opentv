@@ -1,0 +1,94 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": [
+    "./node_modules/@opendesignai/harness/presets/base.json",
+    "./node_modules/@opendesignai/harness/presets/product.json",
+    "./node_modules/@opendesignai/harness/presets/test-http.json",
+    "./node_modules/@opendesignai/harness/presets/node-runtime.json"
+  ],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/build/**",
+    "**/vendor/**",
+    "web/src/i18n/**",
+    "desktop/scripts/**/*.cjs",
+    "desktop/scripts/**/*.sh"
+  ],
+  "overrides": [
+    {
+      "files": ["web/src/api/client.ts"],
+      "rules": {
+        "od/no-raw-fetch": "off",
+        "od/no-api-path-literal": "off"
+      }
+    },
+    {
+      "files": ["desktop/src/notificationErrors.ts"],
+      "rules": {
+        "od/no-error-message-match": "off"
+      }
+    },
+    {
+      "files": ["desktop/src/sidecar.ts", "server/providers/h3-tela.ts"],
+      "rules": {
+        "od/no-raw-fetch": "off"
+      }
+    },
+    {
+      "files": ["desktop/scripts/**/*.mjs"],
+      "rules": {
+        "od/no-raw-fetch": "off",
+        "od/no-api-path-literal": "off",
+        "od/no-process-env": "off"
+      }
+    },
+    {
+      "files": ["desktop/scripts/licenses.mjs"],
+      "rules": {
+        "od/no-cjk-literal": "off"
+      }
+    },
+    {
+      "files": [
+        "web/src/**/*.{ts,tsx}",
+        "packages/opentv/src/**/*.{ts,tsx}",
+        "tests/fixtures/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "lucide-react",
+                "message": "Use direct subpath imports from 'open-design-ui/icons/<name>' instead of 'lucide-react'."
+              },
+              {
+                "name": "open-design-ui/icons",
+                "allowTypeImports": true,
+                "message": "Import icons directly via 'open-design-ui/icons/<name>' (e.g. 'open-design-ui/icons/close-line') instead of the barrel entry."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "lucide-react/*",
+                  "react-icons",
+                  "react-icons/*",
+                  "@heroicons/*",
+                  "@radix-ui/react-icons",
+                  "@tabler/icons-react",
+                  "@phosphor-icons/*",
+                  "@remixicon/react",
+                  "@lobehub/icons",
+                  "@lobehub/icons/*"
+                ],
+                "message": "Use direct subpath imports from 'open-design-ui/icons/<name>' for UI icons."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

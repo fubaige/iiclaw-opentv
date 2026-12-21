@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+/**
+ * Fetch sub-site branding from `<site>/api/public/site-config` and generate all
+ * build-time brand assets. Every sub-site build must pass `--site-url`; there
+ * is no default OpenTV brand.
+ *
+ *   node scripts/branding-sync.mjs --site-url https://example.com \
+ *     --app-id cn.example.opentv --scheme example-opentv --slug example-opentv
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { brandFromSiteConfig, validAppId, validScheme, validSiteOrigin, validSlug } from '../shared/brand-config.ts';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const arg = (name) => {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+};
+const env = process.env;
+
+const siteUrlRaw = arg('--site-url') || env.OPENTV_BRAND_SITE_URL || env.BRANDING_SITE_URL || '';
+if (!siteUrlRaw) {
+  console.error('[branding-sync] --site-url (or OPENTV_BRAND_SITE_URL) is required; OpenTV has no default brand.');
+  process.exit(1);
+}
+const siteUrl = validSiteOrigin(siteUrlRaw);
+const slug = validSlug(arg('--slug') || env.OPENTV_BRAND_SLUG || '');
+const appId = validAppId(arg('--app-id') || env.OPENTV_BRAND_APP_ID || `cn.${slug}.opentv`);
+const scheme = validScheme(arg('--scheme') || env.OPENTV_BRAND_SCHEME || `${slug}-opentv`);
+const profileName = arg('--profile-name') || env.OPENTV_BRAND_PROFILE_NAME || slug;
+const outDir = path.resolve(ROOT, arg('--out-dir') || '');
+const brandDir = path.join(outDir, 'branding');
+const webPublicBrand = path.join(ROOT, 'web', 'public', 'branding');
+const desktopBuild = path.join(ROOT, 'desktop', 'build');
+
+const fail = (message) => {
+  console.error(`[branding-sync] ${message}`);
+  process.exit(1);
+};
+
+async function fetchWithTimeout(url, timeoutMs = 20000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal, redirect: 'follow' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const extensionOf = (url, fallback = '.png') => {
+  try {
+    const ext = path.extname(new URL(url).pathname).toLowerCase();
+    return /^\.(png|jpe?g|webp|svg|ico|gif)$/.test(ext) ? ext : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+async function download(url, baseName, dir) {
+  const text = String(url || '').trim();
+  if (!text) return null;
+  const response = await fetchWithTimeout(text);
+  if (!response.ok) fail(`download ${baseName} failed: HTTP ${response.status} (${text})`);
+  const mime = String(response.headers.get('content-type') || '').toLowerCase();
+  if (!mime.startsWith('image/')) fail(`download ${baseName} is not an image (${mime || 'unknown'})`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length) fail(`download ${baseName} returned an empty file`);
+  if (bytes.length > 8 * 1024 * 1024) fail(`download ${baseName} exceeds 8MB`);
+  const name = `${baseName}${extensionOf(text)}`;
+  await writeFile(path.join(dir, name), bytes);
+  return name;
+}
+
+/** Minimal ICO writer: PNG frames are valid ICO payloads on Windows Vista+. */
+function writeIco(pngFrames, file) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(pngFrames.length, 4);
+  let offset = 6 + pngFrames.length * 16;
+  const entries = [];
+  for (const { size, buffer } of pngFrames) {
+    const entry = Buffer.alloc(16);
+    entry.writeUInt8(size >= 256 ? 0 : size, 0);
+    entry.writeUInt8(size >= 256 ? 0 : size, 1);
+    entry.writeUInt8(0, 2);
+    entry.writeUInt8(0, 3);
+    entry.writeUInt16LE(1, 4);
+    entry.writeUInt16LE(32, 6);
+    entry.writeUInt32LE(buffer.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    entries.push(entry);
+    offset += buffer.length;
+  }
+  writeFileSync(file, Buffer.concat([header, ...entries, ...pngFrames.map((f) => f.buffer)]));
+}
+
+async function main() {
+  let sharp;
+  try {
+    sharp = (await import('sharp')).default;
+  } catch {
+    const explicit = process.env.OPENTV_SHARP_PATH;
+    if (explicit) {
+      try {
+        sharp = (await import(pathToFileURL(explicit).href)).default;
+      } catch (error) {
+        fail(`cannot load sharp from OPENTV_SHARP_PATH: ${error?.message || error}`);
+      }
+    } else {
+      fail('sharp is required to generate brand icons. Install dependencies first (or set OPENTV_SHARP_PATH).');
+    }
+  }
+
+  mkdirSync(brandDir, { recursive: true });
+  mkdirSync(webPublicBrand, { recursive: true });
+  mkdirSync(desktopBuild, { recursive: true });
+
+  const configUrl = `${siteUrl}/api/public/site-config`;
+  let siteConfig;
+  try {
+    const response = await fetchWithTimeout(configUrl);
+    if (!response.ok) fail(`site config failed: HTTP ${response.status} ${configUrl}`);
+    siteConfig = await response.json();
+  } catch (error) {
+    fail(`cannot read ${configUrl}: ${error?.message || error}`);
+  }
+
+  const logo = await download(siteConfig.siteLogo, 'logo', brandDir);
+  const favicon = await download(siteConfig.siteFavicon || siteConfig.siteLogo, 'favicon', brandDir);
+  if (!logo) fail('site_logo is required for a sub-site build');
+
+  const sourceForIcon = path.join(brandDir, favicon || logo);
+  // Raster favicons / touch icons / app icons.
+  const rasterSizes = [16, 32, 48, 180, 192, 256, 512];
+  const raster = {};
+  for (const size of rasterSizes) {
+    raster[size] = await sharp(sourceForIcon, { density: 384 })
+      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+  }
+  // Web public assets.
+  await writeFile(path.join(webPublicBrand, 'logo.png'), raster[512]);
+  await writeFile(path.join(webPublicBrand, 'favicon.png'), raster[48]);
+  await writeFile(path.join(webPublicBrand, 'favicon-16x16.png'), raster[16]);
+  await writeFile(path.join(webPublicBrand, 'favicon-32x32.png'), raster[32]);
+  await writeFile(path.join(webPublicBrand, 'apple-touch-icon.png'), raster[180]);
+  await writeFile(path.join(webPublicBrand, 'icon-192.png'), raster[192]);
+  await writeFile(path.join(webPublicBrand, 'icon-512.png'), raster[512]);
+  writeIco(
+    [16, 32, 48, 64, 128, 256].map((size) => ({ size, buffer: size === 64 || size === 128 ? raster[256] : raster[size] })),
+    path.join(webPublicBrand, 'favicon.ico')
+  );
+  // Desktop build resources.
+  await writeFile(path.join(desktopBuild, 'icon.png'), raster[512]);
+  writeIco(
+    [16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, buffer: raster[size] || raster[256] })),
+    path.join(desktopBuild, 'icon.ico')
+  );
+  // macOS icns: only when the platform tool is available; otherwise keep the PNG.
+  let icon = 'icon.ico';
+  if (process.platform === 'darwin') {
+    try {
+      const { execFileSync } = await import('node:child_process');
+      const iconset = path.join(desktopBuild, 'icon.iconset');
+      mkdirSync(iconset, { recursive: true });
+      const map = { 16: 'icon_16x16.png', 32: 'icon_16x16@2x.png', 32: 'icon_32x32.png', 64: 'icon_32x32@2x.png', 128: 'icon_128x128.png', 256: 'icon_128x128@2x.png', 256: 'icon_256x256.png', 512: 'icon_256x256@2x.png', 512: 'icon_512x512.png', 1024: 'icon_512x512@2x.png' };
+      for (const [size, name] of Object.entries(map)) {
+        const buffer = await sharp(sourceForIcon, { density: 384 }).resize(Number(size), Number(size), { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+        await writeFile(path.join(iconset, name), buffer);
+      }
+      execFileSync('iconutil', ['-c', 'icns', iconset, '-o', path.join(desktopBuild, 'icon.icns')]);
+      icon = 'icon.icns';
+    } catch (error) {
+      console.warn(`[branding-sync] icon.icns skipped: ${error?.message || error}`);
+    }
+  }
+
+  const branding = brandFromSiteConfig(siteConfig, {
+    siteUrl,
+    appId,
+    scheme,
+    slug,
+    profileName,
+    local: {
+      logo: `branding/${logo}`,
+      favicon: `branding/${favicon || logo}`,
+      icon: icon === 'icon.icns' ? 'build/icon.icns' : 'build/icon.ico',
+      iconPng: 'build/icon.png',
+    },
+  });
+  branding.local.web = { dir: 'web/public/branding', logo: 'logo.png', favicon: 'favicon.png', ico: 'favicon.ico' };
+
+  writeFileSync(path.join(ROOT, 'shared', 'brand.generated.json'), `${JSON.stringify(branding, null, 2)}\n`, 'utf8');
+  writeFileSync(path.join(ROOT, 'desktop', 'brand.generated.json'), `${JSON.stringify(branding, null, 2)}\n`, 'utf8');
+  writeFileSync(path.join(brandDir, 'branding.json'), `${JSON.stringify(branding, null, 2)}\n`, 'utf8');
+
+  // Rewrite the web manifest with this sub-site's name.
+  const manifest = {
+    name: branding.productName,
+    short_name: branding.siteName.slice(0, 12),
+    description: branding.siteDescription || branding.siteSlogan || branding.productName,
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'any',
+    background_color: '#0d0d10',
+    theme_color: '#6e56cf',
+    lang: 'zh-CN',
+    categories: ['video', 'productivity', 'utilities', 'entertainment'],
+    icons: [
+      { src: '/branding/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/branding/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    ],
+  };
+  writeFileSync(path.join(ROOT, 'web', 'public', 'site.webmanifest'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+
+  console.log(`[branding-sync] ${branding.productName} (${branding.slug})`);
+  console.log(`[branding-sync] site=${branding.siteUrl} appId=${branding.appId} scheme=${branding.deepLinkScheme}`);
+  console.log(`[branding-sync] wrote shared/brand.generated.json, desktop/brand.generated.json, desktop/branding/, web/public/branding/`);
+}
+
+main().catch((error) => fail(error?.stack || error?.message || String(error)));

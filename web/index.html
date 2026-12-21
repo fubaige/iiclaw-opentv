@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN" data-od-ui data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="referrer" content="strict-origin" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_SLOGAN__</title>
+    <meta
+      name="description"
+      content="__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_DESCRIPTION__"
+    />
+    <meta
+      name="keywords"
+      content="__OPENTV_KEYWORDS__"
+    />
+    <meta name="author" content="__OPENTV_DISPLAY_NAME__" />
+    <meta name="application-name" content="__OPENTV_DISPLAY_NAME__" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="__OPENTV_DISPLAY_NAME__" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0d0d10" data-dark="#0d0d10" data-light="#f7f8fa" />
+
+    <link rel="canonical" href="__OPENTV_WEBSITE__/" />
+    <link rel="alternate" hreflang="zh-CN" href="__OPENTV_WEBSITE__/?lang=zh" />
+    <link rel="alternate" hreflang="en" href="__OPENTV_WEBSITE__/?lang=en" />
+    <link rel="alternate" hreflang="x-default" href="__OPENTV_WEBSITE__/" />
+
+    <!-- Favicons & App Icons -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/branding/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/branding/favicon-16x16.png" />
+    <link rel="icon" href="/branding/favicon.ico" sizes="16x16 32x32" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/branding/apple-touch-icon.png" />
+    
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="__OPENTV_DISPLAY_NAME__" />
+    <meta property="og:url" content="__OPENTV_WEBSITE__/" />
+    <meta property="og:title" content="__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_SLOGAN__" />
+    <meta
+      property="og:description"
+      content="__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_DESCRIPTION__"
+    />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:image" content="__OPENTV_WEBSITE__/branding/logo.png" />
+    <meta property="og:image:secure_url" content="__OPENTV_WEBSITE__/branding/logo.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content="__OPENTV_DISPLAY_NAME__" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    
+    
+    <meta name="twitter:title" content="__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_SLOGAN__" />
+    <meta
+      name="twitter:description"
+      content="__OPENTV_DISPLAY_NAME__ — __OPENTV_SITE_DESCRIPTION__"
+    />
+    <meta name="twitter:image" content="__OPENTV_WEBSITE__/branding/logo.png" />
+    <meta name="twitter:image:alt" content="__OPENTV_DISPLAY_NAME__" />
+
+    <!-- Structured Data (Schema.org) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": __OPENTV_JSON_NAME__,
+        "alternateName": __OPENTV_ALTERNATES__,
+        "url": "__OPENTV_WEBSITE__/",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "macOS, Windows, Linux, Web",
+        "license": "https://opensource.org/licenses/Apache-2.0",
+        "description": "__OPENTV_SITE_DESCRIPTION__",
+        "image": "__OPENTV_WEBSITE__/branding/logo.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CNY"
+        },
+        "featureList": [
+          "Infinite Canvas and Multi-Track Storyboard dual view",
+          "Built-in MCP tools for Codex, Antigravity, Claude Code, and OpenCode",
+          "Official site account sign-in and login-free BYOK (AtlasCloud, Fal, WaveSpeed, OpenAI-compatible)",
+          "1/10-cost video production with MiniMax H3, HappyWan, MAGI-2, VEED Lip-Sync, and Nano Banana 3",
+          "Local-folder-first project format with FFmpeg mov_text SRT subtitle assembly"
+        ]
+      }
+    </script>
+
+    <!-- Sync stored theme and browser chrome theme-color before first paint -->
+    <script data-otv-theme-boot>
+      (function () {
+        var theme = 'dark';
+        try {
+          var prefix = '__OPENTV_STORAGE_PREFIX__';
+          var serverTheme;
+          var serverSource;
+          try {
+            var bootEl = document.getElementById('opentv-ui-preferences');
+            var boot = bootEl && bootEl.textContent ? JSON.parse(bootEl.textContent) : null;
+            var values = boot && boot.values && typeof boot.values === 'object' ? boot.values : null;
+            var sources = boot && boot.sources && typeof boot.sources === 'object' ? boot.sources : null;
+            if (values && (values.theme === 'light' || values.theme === 'dark' || values.theme === 'system')) {
+              serverTheme = values.theme;
+            }
+            if (sources && (sources.theme === 'explicit' || sources.theme === 'migrated')) {
+              serverSource = sources.theme;
+            }
+          } catch (e) {}
+
+          var localTheme = null;
+          var syncedTheme;
+          try {
+            var keys = [prefix + 'theme'].concat(__OPENTV_LEGACY_THEMES__);
+            for (var i = 0; i < keys.length; i++) {
+              var candidate = localStorage.getItem(keys[i]);
+              if (candidate !== null) {
+                if (candidate === 'light' || candidate === 'dark' || candidate === 'system') {
+                  localTheme = candidate;
+                }
+                break;
+              }
+            }
+            var syncedRaw = localStorage.getItem(prefix + '__syncedUiPrefs');
+            var syncedObj = syncedRaw ? JSON.parse(syncedRaw) : null;
+            if (syncedObj && (syncedObj.theme === 'light' || syncedObj.theme === 'dark' || syncedObj.theme === 'system')) {
+              syncedTheme = syncedObj.theme;
+            }
+          } catch (e) {}
+
+          var saved = null;
+          if (serverTheme !== undefined) {
+            if (localTheme === null) {
+              saved = serverTheme;
+            } else if (syncedTheme !== undefined && localTheme === syncedTheme) {
+              saved = serverTheme;
+            } else if (syncedTheme !== undefined && localTheme !== syncedTheme) {
+              saved = localTheme;
+            } else if (serverSource !== 'migrated') {
+              saved = serverTheme;
+            } else {
+              saved = localTheme;
+            }
+          } else if (localTheme !== null) {
+            saved = localTheme;
+          }
+
+          if (saved === 'light' || saved === 'dark') {
+            theme = saved;
+          } else if (saved === 'system' && window.matchMedia) {
+            theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+        } catch (e) {}
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.style.colorScheme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          var nextColor = meta.getAttribute('data-' + theme);
+          if (nextColor) meta.setAttribute('content', nextColor);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root">
+      <style>
+        .otv-boot-splash {
+          position: fixed;
+          inset: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 16px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+          background: #0d0d10;
+          color: #f4f6fa;
+        }
+        html[data-theme="light"] .otv-boot-splash {
+          background: #f7f8fa;
+          color: #111827;
+        }
+        .otv-boot-logo { border-radius: 10px; object-fit: contain; }
+        .otv-boot-emblem {
+          position: relative;
+          width: 56px;
+          height: 56px;
+          border-radius: 999px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .otv-boot-ring {
+          position: absolute;
+          inset: -6px;
+          border-radius: 999px;
+          border: 1.5px solid rgba(56, 189, 248, 0.35);
+          animation: otv-boot-pulse 2s ease-in-out infinite;
+        }
+        html[data-theme="light"] .otv-boot-ring {
+          border-color: rgba(2, 132, 199, 0.32);
+        }
+        .otv-boot-track {
+          width: 148px;
+          height: 3px;
+          border-radius: 999px;
+          overflow: hidden;
+          background: rgba(255, 255, 255, 0.1);
+          position: relative;
+        }
+        html[data-theme="light"] .otv-boot-track {
+          background: rgba(15, 23, 42, 0.1);
+        }
+        .otv-boot-scanline {
+          position: absolute;
+          inset: 0 auto 0 0;
+          width: 46%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+          animation: otv-boot-sweep 1.35s ease-in-out infinite;
+        }
+        html[data-theme="light"] .otv-boot-scanline {
+          background: linear-gradient(90deg, transparent, #0284c7, transparent);
+        }
+        .otv-boot-caption {
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: 0.08em;
+          opacity: 0.72;
+        }
+        @keyframes otv-boot-pulse {
+          0%, 100% { transform: scale(0.94); opacity: 0.4; }
+          50% { transform: scale(1.06); opacity: 0.9; }
+        }
+        @keyframes otv-boot-sweep {
+          0% { transform: translateX(-110%); }
+          100% { transform: translateX(240%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .otv-boot-ring,
+          .otv-boot-scanline {
+            animation: none;
+          }
+          .otv-boot-scanline {
+            width: 100%;
+            opacity: 0.55;
+          }
+        }
+      </style>
+      <div class="otv-boot-splash" role="status" aria-label="__OPENTV_DISPLAY_NAME__">
+        <div class="otv-boot-emblem">
+          <span class="otv-boot-ring" aria-hidden="true"></span>
+          <img class="otv-boot-logo" src="/branding/logo.png" alt="" width="44" height="44" />
+        </div>
+        <div class="otv-boot-track" aria-hidden="true">
+          <div class="otv-boot-scanline"></div>
+        </div>
+        <span class="otv-boot-caption">__OPENTV_DISPLAY_NAME__</span>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
