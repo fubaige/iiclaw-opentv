@@ -1,0 +1,78 @@
+name: Build iiclaw desktop clients
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: mac (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    env:
+      OPENTV_TELEMETRY: '0'
+      DO_NOT_TRACK: '1'
+      OPENTV_API_ENV: prod
+      OPENTV_UPDATE_CHANNEL: none
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --include=optional --ignore-scripts --no-audit --no-fund
+          npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
+          npm --prefix desktop run typecheck
+      - name: Build native media tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v pkg-config >/dev/null 2>&1; then brew install pkgconf; fi
+          npm --prefix desktop run media
+      - name: Build application
+        shell: bash
+        run: npm --prefix desktop run build
+      - name: Package macOS app, DMG and ZIP
+        shell: bash
+        working-directory: desktop
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          node scripts/pack.mjs --mac "--${TARGET_ARCH}" "-c.mac.identity=-" "-c.mac.notarize=false" --publish never
+      - name: Collect artifacts
+        if: always()
+        shell: bash
+        run: |
+          ls -la desktop/release || true
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: IiclawOpentv-mac-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.blockmap
+            desktop/release/latest-mac.yml
