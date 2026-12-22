@@ -117,7 +117,11 @@ jobs:
           set -euo pipefail
           # The lockfile pins @opendesignai/harness 0.9.1-alpha.0 (published 2026-12-20); drop the 5-day
           # release-age gate so npm ci resolves it on the runner.
-          sed -i '/min-release-age/d' .npmrc desktop/.npmrc packages/opentv/.npmrc integrations/dsh/.npmrc 2>/dev/null || true
+          for f in .npmrc desktop/.npmrc packages/opentv/.npmrc integrations/dsh/.npmrc; do
+            if [ -f "$f" ]; then grep -v 'min-release-age' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; fi
+          done
+          echo "min-release-age in effect: $(npm config get min-release-age 2>/dev/null || true)"
+          npm config get min-release-age || true
           npm ci --include=optional --ignore-scripts --no-audit --no-fund
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           npm --prefix desktop run typecheck
