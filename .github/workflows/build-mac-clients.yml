@@ -125,7 +125,15 @@ jobs:
           npm ci --include=optional --ignore-scripts --no-audit --no-fund
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           npm --prefix desktop run typecheck
-          npm install --no-save --no-package-lock --no-audit --no-fund sharp
+      - name: Install brand tooling (sharp) outside the repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/brand-tools"
+          cd "$RUNNER_TEMP/brand-tools"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund sharp
+          echo "OPENTV_SHARP_PATH=$RUNNER_TEMP/brand-tools/node_modules/sharp/lib/index.js" >> "$GITHUB_ENV"
       - name: Build native media tools
         shell: bash
         run: |
