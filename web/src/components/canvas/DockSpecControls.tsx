@@ -4,11 +4,12 @@ import { Button } from 'open-design-ui/button';
 import { cn } from 'open-design-ui/cn';
 import { Slider } from 'open-design-ui/slider';
 import { getModelPresentation } from '@shared/model-presentation';
+import { defaultVideoResolution, lowestVideoResolution } from '@shared/model-capabilities';
 import { usdToPoints } from '@shared/points-pricing';
-import { documentedSeedanceVideoRules, isValidSeedanceFrames } from '@shared/video-model-modes';
+import { documentedSeedanceVideoRules, isKling45VideoModelId, isValidSeedanceFrames } from '@shared/video-model-modes';
 import type { AspectRatio, CanvasNode, ModelDescriptor, NodeTake } from '@shared/types';
-import { RatioGlyph } from './RatioGlyph';
 import { useI18n } from '../../store/useI18n';
+import { RatioGlyph } from './RatioGlyph';
 
 /** Cost label for a finished take: official points models show points, others show USD. */
 export function takeCostLabel(model: ModelDescriptor | undefined, costUsd: number): string {
@@ -71,6 +72,7 @@ interface SharedSpecProps {
   onSelectTake: (index: number) => void;
   allowedAspectRatios: string[];
   aspectLock?: { reason?: string; hint: string } | null;
+  hideAspect?: boolean;
   allowedResolutions: string[];
   scaleOptions?: number[] | null;
   invalidUpscale: boolean;
@@ -83,6 +85,7 @@ interface SharedSpecProps {
 
 export interface VideoSpecPopoverProps extends SharedSpecProps {
   allowedDurations: number[];
+  onUpscaleDraft?: () => void;
 }
 
 export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
@@ -96,6 +99,7 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
   onSelectTake,
   allowedAspectRatios,
   aspectLock,
+  hideAspect,
   allowedResolutions,
   scaleOptions,
   invalidUpscale,
@@ -103,12 +107,17 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
   upscaler,
   takeSpecsContent,
   allowedDurations,
+  onUpscaleDraft,
   onUpdateNode,
   onSelectAspectRatio,
 }) => {
   const [durPreview, setDurPreview] = useState<number | null>(null);
   const t = useI18n();
   const seedanceRules = documentedSeedanceVideoRules(effectiveModel?.id);
+  const isKling45 = isKling45VideoModelId(effectiveModel?.id);
+  const activeTakeForDraft = takes[currentTake];
+  const draftIdForUpscale = activeTakeForDraft?.draftId?.trim();
+  const canUpscaleDraft = Boolean(isKling45 && draftIdForUpscale && activeTakeForDraft?.resolution?.toLowerCase() !== '1080p' && !isRunning);
   const activeFrames = seedanceRules && typeof node.data.frames === 'number' ? node.data.frames : undefined;
   const [framesText, setFramesText] = useState<string>(() => (activeFrames !== undefined ? String(activeFrames) : ''));
   useEffect(() => {
@@ -131,7 +140,12 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
     [allowedAspectRatios],
   );
   const resChoices = (scaleOptions ?? allowedResolutions) as Array<string | number>;
-  const currentRes = (node.data.resolution ?? upscaler?.capabilities?.defaultResolution ?? allowedResolutions[0] ?? '720p')
+  const currentRes = (
+    node.data.resolution ??
+    (upscaler
+      ? upscaler.capabilities?.defaultResolution ?? allowedResolutions[0]
+      : lowestVideoResolution(allowedResolutions) ?? defaultVideoResolution(effectiveModel))
+  )
     .trim()
     .toLowerCase();
   const minDur = allowedDurations[0] ?? 5;
@@ -142,8 +156,17 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
     allowedDurations.every((val, idx) => idx === 0 || val === allowedDurations[idx - 1]! + 1);
   const ticks = useMemo(() => durationTicks(allowedDurations), [allowedDurations]);
 
-  const audioCap = effectiveModel ? getModelPresentation(effectiveModel).audioCapability : 'toggle';
-  const effectiveAudioOn = audioCap === 'always-on' ? true : audioCap === 'unsupported' ? false : Boolean(node.data.generateAudio);
+  const { app } = useI18n();
+  const audioCap = effectiveModel ? getModelPresentation(effectiveModel).audioCapability : 'unknown';
+  const fixedAudio = effectiveModel?.providerKind === 'openai-compatible' && audioCap !== 'toggle';
+  // New/unset video nodes default to native audio on; an explicit false keeps audio off.
+  const effectiveAudioOn = audioCap === 'always-on'
+    ? true
+    : audioCap === 'unsupported'
+      ? false
+      : audioCap === 'toggle'
+        ? node.data.generateAudio !== false
+        : Boolean(node.data.generateAudio);
   const batchCount = Math.max(1, Math.min(4, Math.round(node.data.batchCount ?? 1)));
   const canonicalizeSelectedMode = (node.data.mode ?? '').trim().toLowerCase();
 
@@ -179,7 +202,7 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
         </div>
       )}
 
-      {!upscaler && (
+      {!upscaler && !hideAspect && (
         <div className="otv-spec-section">
           <div className="otv-spec-label">{isZh ? '比例' : 'Aspect Ratio'}</div>
           {aspectLock ? (
@@ -351,57 +374,83 @@ export const VideoSpecPopoverContent: React.FC<VideoSpecPopoverProps> = ({
             </div>
           )}
 
-          <div className="otv-spec-section">
-            <div className="otv-spec-label-row">
-              <span className="otv-spec-label otv-spec-label-with-info">
-                <span>{isZh ? '生成音频' : 'Generate Audio'}</span>
-                <span
-                  className="otv-spec-info-icon"
-                  title={
-                    audioCap === 'always-on'
-                      ? isZh
-                        ? '当前模型默认生成内置同步音频'
-                        : 'This model always generates synchronized native audio'
-                      : audioCap === 'unsupported'
-                        ? isZh
-                          ? '当前模型暂不支持原生音频生成'
-                          : 'This model does not support native audio output'
-                        : isZh
-                          ? '开启后将同步生成与画面匹配的环境声效或对白'
-                          : 'Generate synchronized ambient audio & speech with video'
-                  }
-                >
-                  <RiInformationLine size={12} aria-hidden="true" />
-                </span>
-              </span>
-            </div>
-            <div className="otv-seg-row">
-              <Button
-                type="button"
-                variant="plain"
-                className="otv-seg-btn"
-                disabled={audioCap === 'unsupported'}
-                data-active={effectiveAudioOn ? 'true' : undefined}
-                onClick={() => {
-                  if (audioCap === 'toggle') onUpdateNode({ generateAudio: true });
-                }}
-              >
-                {isZh ? '开启' : 'On'}
-              </Button>
-              <Button
-                type="button"
-                variant="plain"
-                className="otv-seg-btn"
-                disabled={audioCap === 'always-on'}
-                data-active={!effectiveAudioOn ? 'true' : undefined}
-                onClick={() => {
-                  if (audioCap === 'toggle') onUpdateNode({ generateAudio: false });
-                }}
-              >
-                {isZh ? '关闭' : 'Off'}
-              </Button>
-            </div>
+          {canUpscaleDraft && onUpscaleDraft && (
+        <div className="otv-spec-section">
+          <div className="otv-spec-label">{isZh ? '样片转正片' : 'Upscale draft'}</div>
+          <div className="otv-spec-note">
+            {isZh ? '使用本版 480p 样片渲染 1080p 正片（无需重新写提示词）' : 'Render a 1080p final from this 480p draft without a new prompt.'}
           </div>
+          <div className="otv-seg-row">
+            <Button
+              type="button"
+              variant="plain"
+              className="otv-chip"
+              data-testid="kling-draft-upscale-btn"
+              onClick={onUpscaleDraft}
+            >
+              {isZh ? '转正片 1080p' : 'Render 1080p'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {audioCap === 'unknown' ? null : fixedAudio ? (
+            <div className="otv-spec-label">
+              {audioCap === 'always-on' ? app.nativeAudioAlwaysOn : app.nativeAudioSilent}
+            </div>
+          ) : (
+            <div className="otv-spec-section">
+              <div className="otv-spec-label-row">
+                <span className="otv-spec-label otv-spec-label-with-info">
+                  <span>{isZh ? '生成音频' : 'Generate Audio'}</span>
+                  <span
+                    className="otv-spec-info-icon"
+                    title={
+                      audioCap === 'always-on'
+                        ? isZh
+                          ? '当前模型默认生成内置同步音频'
+                          : 'This model always generates synchronized native audio'
+                        : audioCap === 'unsupported'
+                          ? isZh
+                            ? '当前模型暂不支持原生音频生成'
+                            : 'This model does not support native audio output'
+                          : isZh
+                            ? '开启后将同步生成与画面匹配的环境声效或对白'
+                            : 'Generate synchronized ambient audio & speech with video'
+                    }
+                  >
+                    <RiInformationLine size={12} aria-hidden="true" />
+                  </span>
+                </span>
+              </div>
+              <div className="otv-seg-row">
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="otv-seg-btn"
+                  disabled={audioCap === 'unsupported'}
+                  data-active={effectiveAudioOn ? 'true' : undefined}
+                  onClick={() => {
+                    if (audioCap === 'toggle') onUpdateNode({ generateAudio: true });
+                  }}
+                >
+                  {isZh ? '开启' : 'On'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="plain"
+                  className="otv-seg-btn"
+                  disabled={audioCap === 'always-on'}
+                  data-active={!effectiveAudioOn ? 'true' : undefined}
+                  onClick={() => {
+                    if (audioCap !== 'always-on') onUpdateNode({ generateAudio: false });
+                  }}
+                >
+                  {isZh ? '关闭' : 'Off'}
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="otv-spec-section">
             <div className="otv-spec-label">{isZh ? '生成数量' : 'Batch Count'}</div>

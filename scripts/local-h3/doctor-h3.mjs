@@ -23,8 +23,20 @@ import os from 'node:os';
 import path from 'node:path';
 
 // The packaged doctor is copied without the source tree. The sidecar supplies its brand.
-const generatedBrand = (await import('../../shared/brand.generated.json', { with: { type: 'json' } })).default;
-const displayName = process.env.OPENTV_DOCTOR_DISPLAY_NAME || generatedBrand.productName;
+async function resolveDisplayName() {
+  if (process.env.OPENTV_DOCTOR_DISPLAY_NAME) return process.env.OPENTV_DOCTOR_DISPLAY_NAME;
+  for (const file of ['../../shared/brand.generated.json', '../../shared/brand.json']) {
+    try {
+      const brand = (await import(file, { with: { type: 'json' } })).default;
+      const name = brand?.productName || brand?.brand?.displayName;
+      if (typeof name === 'string' && name.trim()) return name.trim();
+    } catch {
+      // fail-open: packaged builds copy only scripts/local-h3, so brand files may be absent.
+    }
+  }
+  return 'OpenTV';
+}
+const displayName = await resolveDisplayName();
 
 const DEFAULT_PORT = 8188;
 const PROBE_TIMEOUT_MS = 1500;

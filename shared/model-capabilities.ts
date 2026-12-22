@@ -1,10 +1,12 @@
-import { KEY_REQUIRED_PRESETS } from './compatible-provider.ts';
+import { agnesVideoResolutions, requiresCompatibleKey } from './compatible-provider.ts';
+import { defaultVideoResolution } from './video-resolution.ts';
+export { defaultVideoResolution, lowestVideoResolution } from './video-resolution.ts';
+import { documentedSeedanceVideoRules, isKling45VideoModelId } from './video-model-modes.ts';
 import {
   DEFAULT_MODEL_BY_MODALITY,
   OFFICIAL_DEFAULT_MODEL_BY_MODALITY,
 } from './model-defaults.ts';
 import { atlasUpscaler } from './atlas-upscaler.ts';
-import { documentedSeedanceVideoRules } from './video-model-modes.ts';
 import { canUseBuiltInVoice, speechSelection, type SpeechData } from './speech-selection.ts';
 import type {
   AspectRatio,
@@ -112,9 +114,20 @@ export function getAllowedAspectRatios(
     return [...DEFAULT_ASPECT_RATIOS];
   }
   if (nodeType === 'video') {
+    const modeLower = (mode ?? '').trim().toLowerCase();
+    if (modeLower === 'upscale' || modeLower === 'video-upscale' || modeLower === 'video_upscale') return [];
+    // Kling 4.5 Preview: first-frame / first-last-frame follow the input frame
+    // (ratio is not sent); only text-to-video picks 16:9 / 9:16 / 1:1.
+    if (
+      isKling45VideoModelId(model?.id) &&
+      (modeLower === 'image-to-video' || modeLower === 'image_to_video' || modeLower === 'i2v' ||
+        modeLower === 'first-last-frame' || modeLower === 'first_last_frame' ||
+        modeLower === 'first-last-frame-to-video' || modeLower === 'flf')
+    ) {
+      return ['auto'];
+    }
     const seedance = documentedSeedanceVideoRules(model?.id);
     if (seedance) {
-      const modeLower = (mode ?? '').trim().toLowerCase();
       if (modeLower === 'upscale' || modeLower === 'video-upscale') return [];
       const adaptiveAllowed = Boolean(model?.capabilities?.aspectRatios?.includes('adaptive'));
       if (
@@ -136,7 +149,12 @@ export function getAllowedAspectRatios(
     }
     if (model?.capabilities?.aspectRatios?.length) {
       const mapped = model.capabilities.aspectRatios.map((r) => (r === 'adaptive' ? 'auto' : r));
-      return sortAspectRatios(mapped);
+      const sorted = sortAspectRatios(mapped);
+      if (isKling45VideoModelId(model.id)) {
+        const klingRatios = sorted.filter((r) => ['16:9', '9:16', '1:1'].includes(r));
+        return klingRatios.length ? klingRatios : ['16:9', '9:16', '1:1'];
+      }
+      return sorted;
     }
     return [...DEFAULT_ASPECT_RATIOS];
   }
@@ -167,6 +185,7 @@ export function getAllowedResolutions(
     return [...DEFAULT_IMAGE_RESOLUTIONS];
   }
   if (nodeType === 'video') {
+    if (model?.compatible?.protocol === 'agnes-video') return agnesVideoResolutions(model.id, aspectRatio);
     if (model?.capabilities?.resolutions?.length) {
       return Array.from(new Set(model.capabilities.resolutions));
     }
@@ -243,7 +262,7 @@ export function pickClosestDuration(allowed: number[], candidate?: number, defau
   return allowed[0];
 }
 
-type NodeModelParams = Pick<CanvasNodeData, 'aspectRatio' | 'resolution' | 'durationSec'> & SpeechData;
+type NodeModelParams = Pick<CanvasNodeData, 'aspectRatio' | 'resolution' | 'durationSec' | 'generateAudio'> & SpeechData;
 
 export function reconcileNodeParamsForModel(
   nodeType: NodeType,
@@ -271,7 +290,17 @@ export function reconcileNodeParamsForModel(
   const allowedRatios = getAllowedAspectRatios(nodeType, model, current.mode);
 
   let effectiveRatio: string | undefined = current.aspectRatio;
-  if (allowedRatios.length > 0 && effectiveRatio && !allowedRatios.includes(effectiveRatio)) {
+  const klingFrameMode =
+    nodeType === 'video' &&
+    isKling45VideoModelId(model?.id) &&
+    (() => {
+      const m = (current.mode ?? '').trim().toLowerCase();
+      return (
+        m === 'image-to-video' || m === 'image_to_video' || m === 'i2v' ||
+        m === 'first-last-frame' || m === 'first_last_frame' || m === 'first-last-frame-to-video' || m === 'flf'
+      );
+    })();
+  if (!klingFrameMode && allowedRatios.length > 0 && effectiveRatio && !allowedRatios.includes(effectiveRatio)) {
     const defRatioRaw =
       nodeType === 'image'
         ? getActiveImageProfiles(model, current.mode).defaultProfile?.aspectRatio ?? caps?.defaultAspectRatio
@@ -311,20 +340,18 @@ export function reconcileNodeParamsForModel(
     return patch;
   }
 
-  // Video node
-  if (caps?.resolutions?.length) {
-    const allowedRes = getAllowedResolutions('video', model);
-    const matchedRes = findResolutionMatch(allowedRes, current.resolution);
-    if (matchedRes) {
-      if (current.resolution !== matchedRes) {
-        patch.resolution = matchedRes;
-      }
-    } else {
-      const nextRes = findResolutionMatch(allowedRes, caps.defaultResolution) ?? allowedRes[0];
-      if (nextRes && current.resolution !== nextRes) {
-        patch.resolution = nextRes;
-      }
-    }
+  const compatible = model?.providerKind === 'openai-compatible';
+  if (compatible && current.generateAudio && model.supportsAudioOutput === false) patch.generateAudio = false;
+  if (compatible && !current.generateAudio && model.compatible?.audioControl === 'always-on') patch.generateAudio = true;
+  const allowedRes = getAllowedResolutions('video', model, effectiveRatio);
+  const matchedRes = findResolutionMatch(allowedRes, current.resolution);
+  if (matchedRes) {
+    if (current.resolution !== matchedRes) patch.resolution = matchedRes;
+  } else if (caps?.resolutions?.length || model?.defaultParams?.resolution ||
+      model?.compatible?.protocol === 'agnes-video' ||
+      model?.supportedModes?.every(mode => mode === 'upscale')) {
+    const nextRes = defaultVideoResolution(model);
+    if (nextRes && current.resolution !== nextRes) patch.resolution = nextRes;
   }
 
   if (caps?.durations?.length) {
@@ -553,11 +580,7 @@ function openDesignSupportedModes(model: ModelDescriptor, modality: ModelModalit
     if (categories.has('TEXT-TO-SFX') || categories.has('FOLEY')) supported.add('text-to-sfx');
   }
   const inferred = inferModeFromModelId(modality, model.id);
-  if (inferred) {
-    if (modality === 'image') add(canonicalizeImageMode(inferred));
-    else if (modality === 'video') add(canonicalizeVideoMode(inferred));
-    else if (modality === 'audio') add(canonicalizeAudioRequest(inferred));
-  }
+  if (inferred) add(canonicalizeRequestedMode(modality, { mode: inferred }));
   return supported;
 }
 
@@ -572,6 +595,8 @@ export function openDesignModelSupportsRequest(
   request?: OpenDesignCapabilityRequest,
 ): boolean {
   const requested = canonicalizeRequestedMode(modality, request);
+  if (model.compatible) return isModelAvailable(model) && model.modality === modality &&
+    (!requested || model.supportedModes?.includes(requested) === true);
   if (!requested) return true;
   const supported = openDesignSupportedModes(model, modality);
   if (requested === 'video-extend') {
@@ -954,6 +979,7 @@ export function modelMatchesMediaMode(
   modality: 'image' | 'video' | 'audio',
   mode: string,
 ): boolean {
+  if (model.compatible) return openDesignModelSupportsRequest(model, modality, { mode });
   const normalized = mode.trim().toLowerCase();
   if (!normalized) return true;
   const modes = (model.supportedModes ?? []).map((s) => s.toLowerCase().replace(/_/g, '-'));
@@ -1081,7 +1107,7 @@ function hasCredentialedNonAtlasProvider(
     }
     if (p.kind === 'openai-compatible') {
       if (!p.baseUrl?.trim()) return false;
-      return !(p.id && KEY_REQUIRED_PRESETS.has(p.id)) || Boolean(p.hasApiKey || p.apiKey?.trim());
+      return !requiresCompatibleKey(p.id ?? '', p.baseUrl) || Boolean(p.hasApiKey || p.apiKey?.trim());
     }
     return false;
   });

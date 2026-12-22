@@ -18,9 +18,10 @@ import {
   getNodeOutputPorts,
 } from '@shared/canvas-ports';
 import { validateCanvasNodeMediaHealth } from '@shared/node-validation';
+import { isOpenDesignVideoDownloadError } from '@shared/video-download-error';
 import type { CanvasNodeData, NodeType } from '@shared/types';
 import { membership } from '@/i18n/membership';
-import { isPaidMultimodalPlan } from '@/utils/monetization';
+import { isPaidMultimodalPlan, nodeErrorHookId } from '@/utils/monetization';
 import { planLabel, useAppStore } from '@/store/useAppStore';
 import { useI18n } from '@/store/useI18n';
 import { formatUserError, isContentSafetyError } from '@/utils/errorDisplay';
@@ -123,14 +124,8 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
   const isUploading = data.uploadState === 'uploading';
   const isError = data.status === 'error';
   const pricingEnabled = useAppStore(s => s.runtimeConfig.featureFlags.pricingPageEnabled);
-  const errorHookId =
-    data.errorCode === 'insufficient_balance'
-      ? 'node_402_topup'
-      : data.errorCode === 'tier_limit_exceeded'
-        ? 'node_403_upgrade'
-        : data.errorCode === 'auth_expired'
-          ? 'session_expired_401'
-          : null;
+  const isVideoDownloadFailure = isOpenDesignVideoDownloadError(data.errorMessage);
+  const errorHookId = nodeErrorHookId(data.errorCode, isVideoDownloadFailure);
   const [errorEntryId, setErrorEntryId] = useState<string>(() => createTrackingEntryId());
   useElementViewed(
     Boolean(isError && errorHookId) && (pricingEnabled || data.errorCode === 'auth_expired'),
@@ -149,9 +144,11 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
   const tierFailure = data.errorCode === 'tier_limit_exceeded';
   const currentPlan = useAppStore(s => tierFailure && s.accountStatus?.signedIn ? planLabel(s) : undefined);
   const showTierUpgrade = currentPlan && !isPaidMultimodalPlan(currentPlan);
-  const errorMessage = tierFailure
+  const errorMessage = tierFailure && !isVideoDownloadFailure
     ? membership[locale].tierFailure
-    : mediaLimitMessage(data.errorCode, isZh) ?? sanitizeUserErrorMessage(data.errorMessage, isZh);
+    : isVideoDownloadFailure
+      ? sanitizeUserErrorMessage(data.errorMessage, isZh)
+      : mediaLimitMessage(data.errorCode, isZh) ?? sanitizeUserErrorMessage(data.errorMessage, isZh);
   const rejectedInput = isError && !data.errorCode && (nodeType === 'video' || nodeType === 'image') &&
     !!errorMessage && isContentSafetyError(errorMessage);
   const hasOpenOrder = useAppStore(s => rejectedInput && nodeType === 'video' &&
@@ -481,6 +478,8 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
         const displayError =
           data.errorCode === 'auth_expired'
             ? errorSummary
+            : isVideoDownloadFailure
+              ? formatUserError(errorMessage || errorSummary, locale, { context: 'node' })
             : isOtherWorkspaceTierFailure
               ? errorMessage
               : mediaLimitErr ??
@@ -516,8 +515,8 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
                 {t.workspace.editRejectedInput}
               </Button>
             )}
-            {(data.errorCode === 'insufficient_balance' ||
-              showTierUpgrade ||
+            {((data.errorCode === 'insufficient_balance' && !isVideoDownloadFailure) ||
+              (showTierUpgrade && !isVideoDownloadFailure) ||
               data.errorCode === 'auth_expired') && (
               <div
                 style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--od-space-6)' }}

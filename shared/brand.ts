@@ -35,6 +35,7 @@ type GeneratedBrand = {
   dataDirName: string;
   winExecutableName?: string;
   shortcutName?: string;
+  artifactPrefix?: string;
   local: { logo?: string | null; favicon?: string | null; icon?: string | null; iconPng?: string | null };
   generatedAt: string;
   source: string;
@@ -50,7 +51,9 @@ const siteHost = (() => {
 })();
 
 const slugUpper = brand.slug.replace(/[^a-z0-9]+/gi, '-').toUpperCase();
-const artifactPrefix = brand.slug.replace(/(^|-)([a-z])/g, (_m, _d, c: string) => c.toUpperCase()).replace(/-/g, '');
+const artifactPrefix = typeof brand.artifactPrefix === 'string' && /^[A-Za-z0-9-]+$/.test(brand.artifactPrefix)
+  ? brand.artifactPrefix
+  : brand.slug.replace(/(^|-)([a-z])/g, (_m, _d, c: string) => c.toUpperCase()).replace(/-/g, '');
 
 export const BRAND = {
   brandId: brand.brandId,

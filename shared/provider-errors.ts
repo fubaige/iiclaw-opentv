@@ -1,5 +1,6 @@
 import { BRAND } from './brand.ts';
 import type { ProviderConnectionErrorCode, ProviderKind, ProviderTestResult } from './types.ts';
+import { localH3WeightMessage } from './media-limit.ts';
 
 const TLS_ERROR_CODES = new Set([
   'DEPTH_ZERO_SELF_SIGNED_CERT',
@@ -351,6 +352,8 @@ export function formatProviderTestFailureMessage(
   }
 
   const raw = result.message?.trim() ?? '';
+  const h3Weights = localH3WeightMessage(raw, opts.isZh);
+  if (h3Weights) return h3Weights;
   if (opts.isZh) {
     if (raw === 'Invalid API key.') {
       return 'API Key 格式无效，请检查是否包含换行或非法字符。';

@@ -87,6 +87,14 @@ export function operationFailure(error: unknown): ({ status: 400 | 401 | 402 | 4
     return { status, billing: error.billing };
   }
   if (error instanceof OpenDesignMediaError) {
+    if (error.phase === 'download' && [401, 402, 429].includes(error.status)) {
+      return {
+        status: error.status as 400 | 401 | 402 | 403 | 409 | 429,
+        ...(error.limitCode ? { code: error.limitCode } : {}),
+        phase: error.phase,
+        ...(error.authExpired ? { authExpired: true } : {}),
+      };
+    }
     if (error.status === 429) return { status: 429, code: error.limitCode };
     if (error.billing) {
       return { status: error.billing.code === 'tier_limit_exceeded' ? 403 : 402, billing: error.billing };

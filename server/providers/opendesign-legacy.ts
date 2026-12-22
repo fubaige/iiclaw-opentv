@@ -62,6 +62,7 @@ import {
   getAllowedDurations,
   getAllowedResolutions,
   isVideoResolution,
+  lowestVideoResolution,
   normalizeImageResolution,
   openDesignModelSupportsRequest,
   pickClosestDuration,
@@ -1783,7 +1784,8 @@ function parseOpenDesignCapabilities(
       : [];
     if (values.length > 0) {
       result.resolutions = values;
-      const def = typeof r.default === 'string' && values.includes(r.default.trim()) ? r.default.trim() : values[0];
+      const def = (modality === 'video' ? lowestVideoResolution(values) : undefined)
+        ?? (typeof r.default === 'string' && values.includes(r.default.trim()) ? r.default.trim() : values[0]);
       result.defaultResolution = def;
       defaults.resolution = def;
     }
@@ -1870,6 +1872,7 @@ const NO_AUDIO_PARAM_VIDEO_MODELS = new Set(['wan-2.7']);
 const NATIVE_AUDIO_VIDEO_MODELS = new Set([
   'doubao-seedance-2-5-260628',
   'doubao-seedance-2-5-flash-261115',
+  'kling-4.5-preview',
   'magi-2',
   'wan-2.7',
   'happywan',
@@ -2643,7 +2646,7 @@ export class VideoSubmissionUnknownError extends Error {
   }
 }
 
-export class OpenDesignMediaError extends Error { readonly phase: 'submit' | 'poll';
+export class OpenDesignMediaError extends Error { readonly phase: 'submit' | 'poll' | 'download';
   readonly policyCategory?: string;
   readonly limitCode?: MediaLimit;
   readonly status: number;
@@ -2656,12 +2659,12 @@ export class OpenDesignMediaError extends Error { readonly phase: 'submit' | 'po
     status: number,
     errText: string,
     workspaceId?: string,
-    retryAfterMs?: number, phase: 'submit' | 'poll' = 'submit',
+    retryAfterMs?: number, phase: 'submit' | 'poll' | 'download' = 'submit',
   ) {
-    const limit = status === 429 ? mediaLimitCode(errText) : undefined;
+    const limit = status === 429 ? (phase === 'download' ? 'rate_limited' : mediaLimitCode(errText)) : undefined;
     const policy = contentPolicyCategory(errText);
     const blocked = status === 403 && policy;
-    const code = status === 402 ? 'insufficient_balance' : status === 403 && !blocked ? 'tier_limit_exceeded' : limit;
+    const code = phase === 'download' ? undefined : status === 402 ? 'insufficient_balance' : status === 403 && !blocked ? 'tier_limit_exceeded' : limit;
     const requiredCredits = status === 402 ? /required\s+credits\s*[:=]\s*(\d+)/i.exec(errText)?.[1] : undefined;
     const baseMessage = mediaLimitMessage(code, false);
     const unknownState = status === 409 ? parseUnknownRequestState(errText) : undefined;
@@ -2675,13 +2678,13 @@ export class OpenDesignMediaError extends Error { readonly phase: 'submit' | 'po
           ? unknownState.taskId
             ? `OpenDesign ${modality} submission state is pending confirmation (task ${unknownState.taskId}). Do not resubmit blindly — recover or retry after confirmation. 云端提交状态待确认（任务 ID：${unknownState.taskId}），请勿重复下单，稍后可按任务 ID 恢复。`
             : `OpenDesign ${modality} submission state is unknown (HTTP 409 request_state_unknown). Check workspace orders before retrying to avoid duplicate charges. 云端提交状态未知，请先核对工作区订单再决定是否重试，避免重复扣费。`
-          : `OpenDesign ${modality} submit HTTP ${status}: ${errText.slice(0, 300)}`;
+          : `OpenDesign ${modality} ${phase} HTTP ${status}: ${errText.slice(0, 300)}`;
     super(message); this.phase = phase;
     this.policyCategory = policy;
     this.limitCode = limit;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
-    if (status === 402 || (status === 403 && !blocked)) {
+    if (phase !== 'download' && (status === 402 || (status === 403 && !blocked))) {
       const destination = new URL(cleanOpenDesignOutboundUrl(status === 402 ? 'billing_recharge' : 'billing_plan'));
       if (workspaceId) destination.searchParams.set('workspaceId', workspaceId);
       this.billing = {
@@ -3092,6 +3095,8 @@ export function buildOpenDesignVideoPayload(
     resolution?: string;
     aspectRatio?: string;
     generateAudio?: boolean;
+    promptMode?: string;
+    draftId?: string;
   },
   modelDesc?: ModelDescriptor,
 ): Record<string, unknown> & { resolution?: string; duration?: number } {
@@ -3112,12 +3117,11 @@ export function buildOpenDesignVideoPayload(
   let effectiveResolution = opts.resolution;
   if (caps?.resolutions?.length) {
     const allowedRes = getAllowedResolutions('video', modelDesc);
-    if (effectiveResolution) {
-      effectiveResolution =
-        findResolutionMatch(allowedRes, effectiveResolution) ??
+    effectiveResolution = effectiveResolution
+      ? findResolutionMatch(allowedRes, effectiveResolution) ??
         findResolutionMatch(allowedRes, caps.defaultResolution) ??
-        allowedRes[0];
-    }
+        lowestVideoResolution(allowedRes)
+      : lowestVideoResolution(allowedRes);
   }
 
   // AMR /api/v1/media/videos/tasks expects `ratio` (not `aspect_ratio`).
@@ -3154,16 +3158,38 @@ export function buildOpenDesignVideoPayload(
     effectiveGenerateAudio = undefined;
   }
 
+  const kling45 = /^(?:kling-4\.5-preview|kling-45-preview)$/i.test(opts.modelId);
+  const klingDraftId = kling45 ? String(opts.draftId ?? '').trim() : '';
+  if (klingDraftId) {
+    return { model: opts.modelId, draft_id: klingDraftId };
+  }
+  const klingPromptMode = kling45 ? String(opts.promptMode ?? '').trim().toLowerCase() : '';
+  const klingFrameMode = kling45 && frameCount > 0;
+  const klingRatioRaw = String(opts.aspectRatio ?? '').trim();
+  const klingRatio = ['16:9', '9:16', '1:1'].includes(klingRatioRaw) ? klingRatioRaw : '16:9';
+  const klingDuration = Math.min(30, Math.max(3, Math.round(Number(opts.duration) || 5)));
+  const klingResolution = String(opts.resolution ?? '480p').trim().toLowerCase() === '1080p' ? '1080p' : '480p';
+
   return {
     model: opts.modelId,
     prompt: opts.prompt,
     ...(images.length ? { images } : {}),
     ...(videos.length ? { videos } : {}),
     ...(isExtension ? { omni_reference_task_type: 'extend' } : {}),
-    ...(effectiveDuration ? { duration: effectiveDuration } : {}),
-    ...(effectiveResolution ? { resolution: effectiveResolution } : {}),
-    ...(effectiveRatio ? { ratio: effectiveRatio } : {}),
-    ...(effectiveGenerateAudio !== undefined ? { generate_audio: effectiveGenerateAudio } : {}),
+    ...(kling45
+      ? {
+          duration: klingDuration,
+          resolution: klingResolution,
+          ...(klingFrameMode ? {} : { ratio: klingRatio }),
+          ...(klingPromptMode === 'director' || klingPromptMode === 'standard' ? { prompt_mode: klingPromptMode } : {}),
+          generate_audio: opts.generateAudio !== false,
+        }
+      : {
+          ...(effectiveDuration ? { duration: effectiveDuration } : {}),
+          ...(effectiveResolution ? { resolution: effectiveResolution } : {}),
+          ...(effectiveRatio ? { ratio: effectiveRatio } : {}),
+          ...(effectiveGenerateAudio !== undefined ? { generate_audio: effectiveGenerateAudio } : {}),
+        }),
   };
 }
 
@@ -3189,10 +3215,7 @@ export function dedupeOpenDesignVideoReferenceImages(opts: {
 }
 
 type VideoAuth = NonNullable<Awaited<ReturnType<typeof getOpenDesignBearer>>>;
-export type VideoReceipt = Pick<VideoOrder, 'taskId' | 'taskUrl' | 'waitTimedOut' | 'workspaceId' | 'accountHash' | 'status' | 'actualCostUsd'> & {
-  modelId: string;
-  estimatedCostUsd?: number;
-};
+export type { VideoReceipt } from './media-recovery.ts';
 
 function videoAccountHash(auth: VideoAuth) {
   return createHash('sha256').update(JSON.stringify([auth.apiUrl, auth.userId ?? auth.email])).digest('hex');
@@ -3212,7 +3235,7 @@ async function downloadVideo(taskUrl: string, auth: VideoAuth, signal?: AbortSig
     async (res) => {
       if (res.status === 401 || res.status === 402 || res.status === 429) {
         const errText = await res.text().catch(() => '');
-        throw new OpenDesignMediaError('video', res.status, errText, auth.workspaceId);
+        throw new OpenDesignMediaError('video', res.status, errText, auth.workspaceId, undefined, 'download');
       }
     },
   );
@@ -3222,6 +3245,7 @@ export async function recoverOpenDesignVideo(
   order: VideoOrder, scope: GetAccountStatusOptions,
   update: (status: 'succeeded' | 'failed' | 'pending', cost?: number) => Promise<void>,
 ) {
+  if (order.compatible) throw new VideoRecoveryAccessError(403);
   const auth = await getOpenDesignBearer(scope);
   if (!auth) throw new VideoRecoveryAccessError(401);
   if (!(auth.userId || auth.email) || auth.workspaceId !== order.workspaceId ||
@@ -3274,7 +3298,7 @@ function buildRetryIdempotencyKey(baseKey: string, attempt: number): string {
   return `${baseKey.slice(0, maxPrefix)}-${digest}${suffix}`;
 }
 
-export async function generateOpenDesignVideo(opts: OpenDesignVideoOptions): Promise<{ buffers: Buffer[]; taskId: string; actualCostUsd?: number; resolution?: string; duration?: number }> {
+export async function generateOpenDesignVideo(opts: OpenDesignVideoOptions): Promise<{ buffers: Buffer[]; taskId: string; actualCostUsd?: number; resolution?: string; duration?: number; draftId?: string }> {
   const isExtension = canonicalizeVideoMode(opts.mode) === 'video-extend';
   if (isExtension && !opts.video) {
     throw new Error('OpenDesign video extension requires a source video.');
@@ -3455,6 +3479,8 @@ export async function generateOpenDesignVideo(opts: OpenDesignVideoOptions): Pro
           resolution: opts.resolution,
           aspectRatio: opts.aspectRatio,
           generateAudio: opts.generateAudio,
+          promptMode: opts.promptMode,
+          draftId: opts.draftId,
         },
         modelDesc,
       );
@@ -3592,6 +3618,10 @@ export async function generateOpenDesignVideo(opts: OpenDesignVideoOptions): Pro
   invalidateOpenDesignStatusCache(activeAuth.workspaceId);
   const actualCostUsd = videoCost(task);
   currentGeneration()?.recordCharge(actualCostUsd);
+  const draftRaw =
+    task.draft_id ?? task.draftId ?? task.result?.draft_id ?? task.result?.draftId ??
+    task.result?.metadata?.draft_id ?? task.result?.metadata?.draftId ?? task.metadata?.draft_id ?? task.metadata?.draftId;
+  const draftId = typeof draftRaw === 'string' && draftRaw.trim() ? draftRaw.trim() : undefined;
   await opts.onReceipt?.({ ...receipt, status: 'succeeded', actualCostUsd }, activeSpec!);
   opts.onProgress?.(92, '视频已生成，正在下载成片...');
   const buf = await downloadVideo(taskUrl, activeAuth, opts.signal,
@@ -3608,6 +3638,7 @@ export async function generateOpenDesignVideo(opts: OpenDesignVideoOptions): Pro
     resolution: activePayload!.resolution,
     duration: activePayload!.duration,
     ...(actualCostUsd !== undefined ? { actualCostUsd } : {}),
+    ...(draftId ? { draftId } : {}),
   };
 }
 

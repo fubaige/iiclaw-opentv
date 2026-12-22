@@ -14,17 +14,20 @@ import { currentGeneration } from '../generation-tracking.ts';
 import { checkChargeAccount } from '../agents/charge.ts';
 import { MissingProviderCredentialsError, VideoPendingError, VideoRecoveryAccessError } from './errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
-import { resolveSpeechVoice } from '../../shared/model-capabilities.ts';
-import { documentedVideoAspectRatios, documentedVideoModelModes, resolveDocumentedSeedanceRequest } from '../../shared/video-model-modes.ts';
+import { lowestVideoResolution, resolveSpeechVoice } from '../../shared/model-capabilities.ts';
+import { documentedVideoAspectRatios, documentedVideoModelModes, isKling45VideoModelId, resolveDocumentedSeedanceRequest } from '../../shared/video-model-modes.ts';
 import { isOfficialVideoUpscalerId, officialVideoUpscalerFallback } from '../../shared/official-upscaler.ts';
 import { LinkError } from './link.ts';
 import { OpenDesignMediaError } from './opendesign.ts';
+import { downloadMediaOutput } from './atlascloud.ts';
 const makeMediaError = (...args: ConstructorParameters<typeof OpenDesignMediaError>) => new OpenDesignMediaError(...args);
 // Media errors share the legacy module's class; no import cycle: it only imports shared/other providers.
 import {
+  currentAccountScope,
   openTvAgentBase,
   openTvFetchJson,
   openTvGatewayBase,
+  personalWorkspace,
   resolveOpenTvSession,
   type OpenTvSession,
 } from './iiclaw-account.ts';
@@ -63,6 +66,8 @@ export interface OpenDesignVideoOptionsCompat {
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;
+  promptMode?: string;
+  draftId?: string;
   idempotencyKey?: string;
   workspaceId?: string;
   workspaceByUser?: Record<string, string>;
@@ -151,9 +156,11 @@ function parseCapabilities(raw: any, modality: ModelModality, row: any): OpenTvC
   }
   if (Array.isArray(raw.resolutions) && raw.resolutions.length) {
     capabilities.resolutions = raw.resolutions.filter((v: unknown): v is string => typeof v === 'string');
-    if (typeof raw.defaultResolution === 'string') {
-      capabilities.defaultResolution = raw.defaultResolution;
-      defaults.resolution = raw.defaultResolution;
+    const declared = typeof raw.defaultResolution === 'string' ? raw.defaultResolution : undefined;
+    const def = (modality === 'video' ? lowestVideoResolution(capabilities.resolutions ?? []) : undefined) ?? declared;
+    if (def) {
+      capabilities.defaultResolution = def;
+      defaults.resolution = def;
     }
   }
   if (Array.isArray(raw.durations) && raw.durations.length) {
@@ -234,6 +241,21 @@ function buildParamSpecs(modelId: string, modality: ModelModality, kind: string 
       type: contiguous ? 'number' : 'select',
       ...(contiguous ? { min: sorted[0], max: sorted[sorted.length - 1], step: 1 } : { options: sorted }),
       ...(typeof defaultParams?.durationSec === 'number' ? { defaultValue: defaultParams.durationSec } : {}),
+    });
+  }
+  if (modality === 'video' && isKling45VideoModelId(modelId)) {
+    specs.push({
+      key: 'promptMode',
+      label: 'Prompt Mode',
+      type: 'select',
+      options: ['director', 'standard'],
+      description: 'Kling 4.5 prompt_mode (optional).',
+    });
+    specs.push({
+      key: 'generateAudio',
+      label: 'Generate Audio',
+      type: 'boolean',
+      defaultValue: true,
     });
   }
   if (kind === 'audio_speech' || kind === 'audio') {
@@ -508,6 +530,8 @@ export interface OpenTvTaskResult {
   points?: number;
   resolution?: string;
   duration?: number;
+  /** Kling 4.5 480p draft render credential for 1080p upscale. */
+  draftId?: string;
 }
 
 /**
@@ -591,6 +615,10 @@ async function submitAndPollTask(
   const actualPoints = Number(task.points);
   const actualCostUsd = taskPointsToUsd(Number(task.points));
   currentGeneration()?.recordCharge(actualCostUsd);
+  const draftIdRaw =
+    task.draft_id ?? task.draftId ?? task.result?.draft_id ?? task.result?.draftId ??
+    task.result?.metadata?.draft_id ?? task.result?.metadata?.draftId ?? task.metadata?.draft_id ?? task.metadata?.draftId;
+  const draftId = typeof draftIdRaw === 'string' && draftIdRaw.trim() ? draftIdRaw.trim() : undefined;
   return {
     urls,
     taskId,
@@ -598,7 +626,23 @@ async function submitAndPollTask(
     ...(actualCostUsd !== undefined ? { actualCostUsd } : {}),
     ...(typeof task.result?.resolution === 'string' ? { resolution: task.result.resolution } : {}),
     ...(typeof task.result?.duration === 'number' ? { duration: task.result.duration } : {}),
+    ...(draftId ? { draftId } : {}),
   };
+}
+
+// Generated media is stored on large image/video CDNs. Reuse the shared downloader
+// (idle-timeout + retry) so a slow transfer is never aborted after a fixed 120s cap.
+async function downloadOpenTvMedia(url: string, signal: AbortSignal | undefined, label: string): Promise<Buffer> {
+  try {
+    const downloaded = await downloadMediaOutput(url, { signal });
+    return downloaded.buffer;
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    const message = error instanceof Error ? error.message : String(error);
+    const status = /\((\d{3})\)/.exec(message)?.[1];
+    if (status) throw new Error(`${label}（HTTP ${status}）`);
+    throw new Error(`${label}：${message}`);
+  }
 }
 
 export async function generateOpenTvImage(opts: {
@@ -618,7 +662,7 @@ export async function generateOpenTvImage(opts: {
   const session = await resolveOpenTvSession();
   if (!session) throw new MissingProviderCredentialsError('尚未登录站点账号，请先登录');
   await opts.beforeDispatch?.();
-  checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+  await checkOpenTvCharge(opts.workspaceId);
   currentGeneration()?.move('submit');
   opts.onProgress?.(12, '已提交主系统，正在生成图片…');
   const modelId = stripOpenTvPrefix(opts.model);
@@ -637,19 +681,19 @@ export async function generateOpenTvImage(opts: {
   return result;
 }
 
-export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): Promise<{ buffers: Buffer[]; taskId: string; actualCostUsd?: number; resolution?: string; duration?: number }> {
+export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): Promise<{ buffers: Buffer[]; taskId: string; actualCostUsd?: number; resolution?: string; duration?: number; draftId?: string }> {
   const session = await resolveOpenTvSession();
   if (!session) throw new MissingProviderCredentialsError('尚未登录站点账号，请先登录');
   const modelId = stripOpenTvPrefix(opts.model);
   const officialUpscale = isOfficialVideoUpscalerId(modelId);
   if (officialUpscale) {
     if (!opts.video) throw new Error('视频高清放大需要提供源视频（视频节点或上传源视频）。');
-    const target = String(opts.resolution ?? '1080p').trim().toLowerCase();
+    const target = String(opts.resolution ?? '720p').trim().toLowerCase();
     if (!['720p', '1080p', '2k', '4k'].includes(target)) {
       throw new Error(`大模型画质增强仅支持目标分辨率 720p / 1080p / 2K / 4K，当前为「${opts.resolution || ''}」`);
     }
     await opts.beforeDispatch?.({ workspaceId: opts.workspaceId }, { resolution: target, durationSec: opts.duration });
-    checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+    await checkOpenTvCharge(opts.workspaceId);
     currentGeneration()?.move('submit');
     opts.onProgress?.(12, '已提交主系统，大模型画质增强处理中…');
     const video = await toOpenTvVideoReference(opts.video);
@@ -664,9 +708,7 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
     opts.onProgress?.(92, '画质增强完成，正在下载成片…');
     const buffers: Buffer[] = [];
     for (const url of result.urls) {
-      const response = await fetch(url, { signal: opts.signal ?? AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new Error(`主系统增强视频下载失败（HTTP ${response.status}）`);
-      buffers.push(Buffer.from(await response.arrayBuffer()));
+      buffers.push(await downloadOpenTvMedia(url, opts.signal, '主系统增强视频下载失败'));
     }
     return { buffers, taskId: result.taskId, resolution: target };
   }
@@ -686,7 +728,7 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
     resolution: opts.resolution,
     durationSec: seedanceRequest?.duration ?? opts.duration,
   });
-  checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+  await checkOpenTvCharge(opts.workspaceId);
   currentGeneration()?.move('submit');
   opts.onProgress?.(12, '已提交主系统，正在排队生成视频…');
   const firstFrame = opts.image ? await toOpenTvImageReference(opts.image) : '';
@@ -700,7 +742,34 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
   if (sourceVideo && (opts.mode === 'video-to-video' || opts.mode === 'video-extend') && !seedanceRequest) {
     throw new Error('当前视频模型不支持视频编辑/延长。请切换为 Seedance 2.x（rd-2.0/2.5/2.6）模型。');
   }
-  const body = seedanceRequest
+  const kling45 = isKling45VideoModelId(modelId);
+  const klingDraftId = kling45 ? String(opts.draftId ?? '').trim() : '';
+  const klingPromptMode = kling45
+    ? String(opts.promptMode ?? '').trim().toLowerCase()
+    : '';
+  const klingFrameMode = kling45 && (Boolean(firstFrame) || Boolean(lastFrame) ||
+    ['image-to-video', 'first-last-frame', 'first_last_frame', 'first-last-frame-to-video', 'i2v', 'flf'].includes(
+      String(opts.mode ?? '').trim().toLowerCase(),
+    ));
+  const klingRatioRaw = String(opts.aspectRatio ?? '').trim();
+  const klingRatio = ['16:9', '9:16', '1:1'].includes(klingRatioRaw) ? klingRatioRaw : '16:9';
+  const klingDuration = Math.min(30, Math.max(3, Math.round(Number(opts.duration) || 5)));
+  const klingResolution = String(opts.resolution ?? '480p').trim().toLowerCase() === '1080p' ? '1080p' : '480p';
+  const body = kling45
+    ? klingDraftId
+      ? { model: modelId, draft_id: klingDraftId }
+      : {
+          model: modelId,
+          prompt: String(opts.prompt ?? '').trim(),
+          duration: klingDuration,
+          resolution: klingResolution,
+          ...(klingFrameMode ? {} : { ratio: klingRatio }),
+          ...(klingPromptMode === 'director' || klingPromptMode === 'standard' ? { promptMode: klingPromptMode } : {}),
+          generateAudio: opts.generateAudio !== false,
+          ...(firstFrame ? { firstFrame } : {}),
+          ...(lastFrame ? { lastFrame } : {}),
+        }
+    : seedanceRequest
     ? {
         model: modelId,
         prompt: opts.prompt,
@@ -713,7 +782,7 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
         ...(seedanceRequest.frames !== undefined
           ? { frames: seedanceRequest.frames }
           : { duration: seedanceRequest.duration }),
-        resolution: opts.resolution,
+        resolution: opts.resolution ?? '480p',
         ...(opts.generateAudio !== undefined ? { generateAudio: opts.generateAudio } : {}),
         ...(firstFrame ? { firstFrame } : {}),
         ...(lastFrame ? { lastFrame } : {}),
@@ -726,23 +795,23 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
         aspectRatio: opts.aspectRatio,
         ratio: opts.aspectRatio,
         duration: opts.duration,
-        resolution: opts.resolution,
+        resolution: opts.resolution ?? '480p',
         generateAudio: opts.generateAudio,
         ...(firstFrame ? { firstFrame } : {}),
         ...(lastFrame ? { lastFrame } : {}),
         ...(referenceImages.length ? { referenceImages } : {}),
         ...(sourceVideo && (opts.mode === 'video-to-video' || opts.mode === 'video-extend') ? { video: sourceVideo } : {}),
       };
-  const timeoutMs = opts.mode === 'video-to-video' || opts.mode === 'video-extend' || modelId.includes('rd-2.6')
+  const timeoutMs = kling45
+    ? 1_800_000
+    : opts.mode === 'video-to-video' || opts.mode === 'video-extend' || modelId.includes('rd-2.6')
     ? 1_800_000
     : IICLAW_MEDIA_TASK_TIMEOUT_MS;
   const result = await submitAndPollTask('video', body, session, timeoutMs, opts.signal, opts.onProgress);
   opts.onProgress?.(92, '视频已生成，正在下载成片…');
   const buffers: Buffer[] = [];
   for (const url of result.urls) {
-    const response = await fetch(url, { signal: opts.signal ?? AbortSignal.timeout(120_000) });
-    if (!response.ok) throw new Error(`主系统视频下载失败（HTTP ${response.status}）`);
-    buffers.push(Buffer.from(await response.arrayBuffer()));
+    buffers.push(await downloadOpenTvMedia(url, opts.signal, '主系统视频下载失败'));
   }
   return {
     buffers,
@@ -750,6 +819,7 @@ export async function generateOpenTvVideo(opts: OpenDesignVideoOptionsCompat): P
     ...(result.actualCostUsd !== undefined ? { actualCostUsd: result.actualCostUsd } : {}),
     ...(result.resolution ? { resolution: result.resolution } : {}),
     ...(result.duration ? { duration: result.duration } : {}),
+    ...(result.draftId ? { draftId: result.draftId } : {}),
   };
 }
 
@@ -783,9 +853,7 @@ export async function recoverOpenTvVideo(
       ? task.assets[0].url
       : '';
   if (!url) return undefined;
-  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) throw new Error(`主系统视频下载失败（HTTP ${response.status}）`);
-  return Buffer.from(await response.arrayBuffer());
+  return await downloadOpenTvMedia(url, undefined, '主系统视频下载失败');
 }
 
 export async function generateOpenTvAudio(opts: {
@@ -810,7 +878,7 @@ export async function generateOpenTvAudio(opts: {
     throw new Error('请先填写配音台词后再生成语音。');
   }
   await opts.beforeDispatch?.();
-  checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+  await checkOpenTvCharge(opts.workspaceId);
   currentGeneration()?.move('submit');
   const kind = isSfx ? 'sfx' : isMusic ? 'music' : 'speech';
   const result = await submitAndPollTask('audio', {
@@ -878,7 +946,7 @@ export async function generateOpenTvText(opts: {
   if (!session) throw new LinkError(401);
   const baseUrl = openTvAgentBase();
   await opts.authorizeText?.({ providerId: 'iiclaw-official', baseUrl, apiKey: session.token, workspaceId: 'personal' });
-  checkChargeAccount(await getCachedStatusForCharge(), opts.workspaceId);
+  await checkOpenTvCharge(opts.workspaceId);
   const { generateCompatibleText } = await import('./compatible.ts');
   try {
     // The site gateway rejects response_format=json_object unless the prompt
@@ -960,19 +1028,37 @@ export async function getOpenTvAgentSessionIdentity(): Promise<{ owner: string; 
 }
 
 
-async function getCachedStatusForCharge(): Promise<AccountStatus | undefined> {
-  const session = await resolveOpenTvSession();
-  if (!session) return undefined;
+// Must match the shape returned by getOpenTvAccountStatus(): checkChargeAccount
+// compares the full chargeScope(), including activeWorkspace.workspaceId and
+// the live accountScope managed by iiclaw-account.
+export function openTvChargeStatus(session: OpenTvSession, scope = currentAccountScope(session)): AccountStatus {
+  const workspace = personalWorkspace();
   return {
     mode: 'byok',
     signedIn: true,
     userId: session.userId,
     workspaceId: 'personal',
+    workspaceName: '个人空间',
     workspaceType: 'personal',
-    accountScope: session.accountScope,
+    workspaceRole: 'owner',
+    activeWorkspace: workspace,
+    workspaces: [workspace],
+    accountScope: scope,
     connectorInstalled: true,
     checkedAt: new Date().toISOString(),
   };
+}
+
+async function getCachedStatusForCharge(): Promise<AccountStatus | undefined> {
+  const session = await resolveOpenTvSession();
+  if (!session) return undefined;
+  return openTvChargeStatus(session);
+}
+
+/** Verify the approved charge snapshot against the signed-in site account. */
+export async function checkOpenTvCharge(workspaceId?: string): Promise<void> {
+  const status = await getCachedStatusForCharge();
+  checkChargeAccount(status, workspaceId ?? status?.workspaceId);
 }
 
 export { randomUUID };

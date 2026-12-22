@@ -1,6 +1,13 @@
 import { amrFetch } from './link.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { currentGeneration } from '../generation-tracking.ts';
+import type { VideoOrder } from '../../shared/types.ts';
+
+export type VideoReceipt = Pick<VideoOrder, 'taskId' | 'taskUrl' | 'compatible' | 'waitTimedOut' | 'workspaceId' | 'accountHash' | 'status' | 'actualCostUsd'> & {
+  modelId: string;
+  estimatedCostUsd?: number;
+};
+export type VideoOrderUpdate = (status: 'succeeded' | 'failed' | 'pending', cost?: number) => Promise<void>;
 
 const ACTIVE_VIDEO_TASK_STATUSES = new Set(['running', 'processing', 'downloading', 'uploading']);
 

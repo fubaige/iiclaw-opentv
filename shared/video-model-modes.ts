@@ -115,12 +115,12 @@ const DOCUMENTED_VIDEO_MODELS: Array<{ pattern: RegExp; entry: DocumentedVideoMo
   },
   // Kling 4.5 Preview：文生 / 首帧 / 首尾帧；文档明确「暂不支持全能参考」，
   // reference_image_url / reference_video_url / reference_audio_url 会直接 400。
-  // 也没有 generate_audio 控制。
+  // 原生生成音频默认开启（用户要求），画幅仅文生模式可选 16:9 / 9:16 / 1:1。
   {
     pattern: /^(?:kling-4\.5-preview|kling-45-preview)$/,
     entry: {
       modes: ['text-to-video', 'image-to-video', 'first-last-frame'],
-      audioOutput: false,
+      audioOutput: true,
       referenceVideo: false,
       referenceAudio: false,
     },
@@ -200,6 +200,11 @@ export function documentedVideoModelModes(modelId?: string | null): DocumentedVi
   return { ...hit.entry, modes: [...hit.entry.modes] };
 }
 
+export function isKling45VideoModelId(modelId?: string | null): boolean {
+  if (!modelId) return false;
+  return /^(?:kling-4\.5-preview|kling-45-preview)$/.test(officialVideoModelKey(modelId));
+}
+
 /**
  * Full generation rules for the Seedance 2.x / Randian omni-reference family
  * (rd-2.0-*, rd-2.5*, rd-2.6*, seedance-2.x). Other documented models keep the
@@ -263,6 +268,7 @@ export function documentedSeedanceVideoRules(modelId?: string | null): Documente
 export function documentedVideoAspectRatios(modelId?: string | null): string[] | undefined {
   const seedance = documentedSeedanceVideoRules(modelId);
   if (seedance) return ['adaptive', ...seedance.concreteAspectRatios];
+  if (isKling45VideoModelId(modelId)) return ['16:9', '9:16', '1:1'];
   return undefined;
 }
 

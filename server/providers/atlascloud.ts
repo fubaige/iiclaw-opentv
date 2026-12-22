@@ -3,7 +3,7 @@ import path from 'node:path';
 import { currentGeneration } from '../generation-tracking.ts';
 import { appendTextPath } from './text-url.ts';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getSpeechVoices } from '../../shared/model-capabilities.ts';
+import { getSpeechVoices, lowestVideoResolution } from '../../shared/model-capabilities.ts';
 import { atlasUpscaler } from '../../shared/atlas-upscaler.ts';
 import { formatMediaInputDiagnostics, NodeValidationError } from '../../shared/node-validation.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
@@ -21,15 +21,14 @@ import type {
   ModelParamSpec,
   ProviderTestResult,
 } from '../../shared/types.ts';
+import { atlasVideoTimeoutMs } from './atlascloud-durations.ts';
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
-
 export const ATLASCLOUD_USER_AGENT = 'OpenTV/1.0';
 export const DEFAULT_ATLASCLOUD_BASE_URL = 'https://api.atlascloud.ai';
 
 const CATALOG_CACHE_TTL_MS = 15 * 60_000;
 const SCHEMA_CACHE_TTL_MS = 60 * 60_000;
 const DEFAULT_IMAGE_TIMEOUT_MS = 180_000;
-const DEFAULT_VIDEO_TIMEOUT_MS = 300_000;
 const DEFAULT_AUDIO_TIMEOUT_MS = 180_000;
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
 
@@ -598,7 +597,7 @@ export async function toAtlasMediaInput(input: string | Buffer, mimeHint?: strin
 
 export async function downloadMediaOutput(
   output: string,
-  options: { headers?: Record<string, string>; signal?: AbortSignal } = {},
+  options: { headers?: Record<string, string>; signal?: AbortSignal; attempts?: number; timeoutMs?: number } = {},
 ): Promise<{ buffer: Buffer; mimeType: string; sourceUrl?: string }> {
   const trimmed = output.trim();
   const dataMatch = /^data:([^;]+);base64,(.+)$/is.exec(trimmed);
@@ -609,20 +608,72 @@ export async function downloadMediaOutput(
     };
   }
   if (/^https?:\/\//i.test(trimmed)) {
-    const res = await fetch(trimmed, {
-      method: 'GET',
-      headers: atlasHeaders(undefined, options.headers),
-      signal: withTimeoutSignal(options.signal, 120_000),
-    });
-    if (!res.ok) {
-      throw new Error(`Failed to download generated media (${res.status})`);
+    const attempts = Math.max(1, Math.min(5, options.attempts ?? 3));
+    const idleTimeoutMs = options.timeoutMs ?? 180_000;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      options.signal?.throwIfAborted();
+      // A per-chunk idle timer keeps slow but progressing CDN transfers alive while
+      // still failing over a stalled connection. Never cap total transfer time here:
+      // large images and videos can legitimately take several minutes on slow lines.
+      const controller = new AbortController();
+      const onAbort = () => controller.abort(options.signal?.reason);
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const armIdle = () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => controller.abort(new DOMException('Media download stalled', 'TimeoutError')), idleTimeoutMs);
+      };
+      try {
+        armIdle();
+        const res = await fetch(trimmed, {
+          method: 'GET',
+          headers: atlasHeaders(undefined, options.headers),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => undefined);
+          const retryable = res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500;
+          const statusError = new Error(`Failed to download generated media (${res.status})`);
+          if (!retryable || attempt === attempts - 1) {
+            Object.assign(statusError, { retryable });
+            throw statusError;
+          }
+          lastError = statusError;
+        } else {
+          armIdle();
+          const chunks: Buffer[] = [];
+          if (res.body) {
+            const reader = res.body.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value?.byteLength) {
+                chunks.push(Buffer.from(value));
+                armIdle();
+              }
+            }
+          } else {
+            chunks.push(Buffer.from(await res.arrayBuffer()));
+          }
+          const buffer = Buffer.concat(chunks);
+          if (!buffer.length) throw new Error('Failed to download generated media (empty response)');
+          const contentType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || mimeTypeFromPath(new URL(trimmed).pathname);
+          return { buffer, mimeType: contentType, sourceUrl: trimmed };
+        }
+      } catch (error) {
+        lastError = error;
+        // User cancellation must not be retried or converted into a timeout.
+        if (options.signal?.aborted) throw options.signal.reason ?? error;
+        const retryable = !(error instanceof Error && 'retryable' in error && !(error as { retryable?: boolean }).retryable);
+        if (!retryable || attempt === attempts - 1) throw error;
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer);
+        options.signal?.removeEventListener('abort', onAbort);
+      }
+      await delay(Math.min(4_000, 500 * 2 ** attempt), undefined, { signal: options.signal });
     }
-    const contentType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || mimeTypeFromPath(new URL(trimmed).pathname);
-    return {
-      buffer: Buffer.from(await res.arrayBuffer()),
-      mimeType: contentType,
-      sourceUrl: trimmed,
-    };
+    throw lastError instanceof Error ? lastError : new Error('Failed to download generated media');
   }
   if (/^[A-Za-z0-9+/=\s]{64,}$/.test(trimmed)) {
     return {
@@ -870,6 +921,10 @@ function normalizeResolutionForSchema(
   if (!allowedEnum?.length) return raw;
   const exact = allowedEnum.find((v) => String(v).toLowerCase() === raw.toLowerCase());
   if (exact !== undefined) return exact;
+  if (raw.toLowerCase() === '480p') {
+    const fallback = allowedEnum.find((v) => ['480p'].includes(String(v).toLowerCase()));
+    if (fallback !== undefined) return fallback;
+  }
   if (raw.toLowerCase() === '720p') {
     const fallback = allowedEnum.find((v) => ['768p', '720p', '1k'].includes(String(v).toLowerCase()));
     if (fallback !== undefined) return fallback;
@@ -1144,8 +1199,17 @@ export async function generateAtlasVideo(opts: {
   const schema = await fetchAtlasModelSchemaProperties(model, baseUrl);
   const curated = findCuratedModel(model);
 
+  // Default video generation to the model's lowest supported resolution when
+  // the caller did not choose one explicitly.
+  let defaultVideoRes = curated?.defaultParams?.resolution;
+  if (model && schema?.resolution?.enum?.length) {
+    const lowest = lowestVideoResolution(schema.resolution.enum.map(String));
+    if (lowest) defaultVideoRes = lowest;
+  }
+
   let payload: Record<string, unknown> = {
     ...(curated?.defaultParams ?? {}),
+    ...(defaultVideoRes ? { resolution: defaultVideoRes } : {}),
     ...(opts.extraParams ?? {}),
     model,
     ...(opts.prompt ? { prompt: opts.prompt } : {}),
@@ -1291,6 +1355,7 @@ export async function generateAtlasVideo(opts: {
   const data = extractPredictionData(submitJson, 'AtlasCloud');
   const predictionId = String(data.id || '');
   if (!predictionId) throw new Error('AtlasCloud generateVideo did not return prediction id');
+  const effectiveDuration = typeof payload.duration === 'number' ? payload.duration : Number(payload.duration);
 
   const urls = await pollAtlasPrediction({
     baseUrl,
@@ -1298,7 +1363,7 @@ export async function generateAtlasVideo(opts: {
     predictionId,
     modality: 'video',
     pollIntervalMs: opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-    timeoutMs: opts.timeoutMs ?? DEFAULT_VIDEO_TIMEOUT_MS,
+    timeoutMs: opts.timeoutMs ?? atlasVideoTimeoutMs(effectiveDuration),
     onProgress: opts.onProgress,
     signal: opts.signal,
   });

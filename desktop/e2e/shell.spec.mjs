@@ -4,6 +4,8 @@ import { findFreePort } from '../src/sidecar-ports.ts';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test, expect, candidate } from './fixture.mjs';
+import { draftInput, rendererEntries, rendererStorage } from './renderer-storage.mjs';
+import { connectorVersion } from './connector-version.mjs';
 
 test.use({ nativeShell: true });
 
@@ -158,7 +160,7 @@ test('second launch restores the original window, imports bundles and rejects un
 test('login fails offline, local canvas still saves and retry recovers without live auth', async ({ desktop }) => {
   const { app, origin, runtime, page, ui, stop } = await desktop.start();
   const { account } = await (await page.request.get(origin + '/api/account/status?refresh=true', { headers: { 'X-OpenTV-Token': runtime.apiToken } })).json();
-  expect(account).toMatchObject({ signedIn: false, connectorInstalled: true, connectorVersion: '0.1.14' });
+  expect(account).toMatchObject({ signedIn: false, connectorInstalled: true, connectorVersion });
   if (candidate) {
     const prompt = await app.evaluateHandle(({ dialog }) => {
       const calls = [];
@@ -269,25 +271,18 @@ test('API popups download authenticated content in the Studio window', async ({ 
 
 test('managed development sidecars retain the draft when the port changes', async ({ desktop }) => {
   const first = await desktop.start();
-  await first.ui('home-composer-input').fill('A development draft');
+  await draftInput(first).fill('A development draft');
   await first.stop();
   desktop.env.OPENTV_PORT = '0';
   const next = await desktop.start();
   expect(next.origin).not.toBe(first.origin);
-  await expect(next.ui('home-composer-input')).toHaveValue('A development draft');
+  await expect(draftInput(next)).toHaveValue('A development draft');
   await next.stop();
 });
 
-async function rendererEntries(session) {
-  const client = await session.page.context().newCDPSession(session.page);
-  const { entries } = await client.send('DOMStorage.getDOMStorageItems', {
-    storageId: { securityOrigin: session.origin, isLocalStorage: true },
-  });
-  return entries;
-}
-
 async function seedLegacyStorage(first, port, draft) {
-  const [key] = (await rendererEntries(first)).find(([, value]) => value === 'new custom');
+  const key = 'od.opentv.v1.homeDraft';
+  await expect.poll(async () => new Map(await rendererEntries(first)).get(key)).toBe('new custom');
   return first.app.evaluate(async ({ BrowserWindow, WebContentsView }, { key, port, draft }) => {
     const { session } = BrowserWindow.getAllWindows()[0].webContents;
     const view = new WebContentsView({ webPreferences: { session, sandbox: true } });
@@ -306,7 +301,7 @@ async function seedLegacyStorage(first, port, draft) {
 test('first upgrade keeps existing storage on an explicit custom port', async ({ desktop }) => {
   if (desktop.env.OPENTV_PORT === '41730') desktop.env.OPENTV_PORT = '41731';
   const first = await desktop.start();
-  await first.ui('home-composer-input').fill('new custom');
+  await draftInput(first).fill('new custom');
   const profile = await seedLegacyStorage(first, '41730', 'old default');
   await first.stop();
   // Simulate the unmarked profile of a pre-upgrade release.
@@ -314,13 +309,13 @@ test('first upgrade keeps existing storage on an explicit custom port', async ({
   desktop.env.OPENTV_PORT = new URL(first.origin).port;
   const next = await desktop.start();
   expect(next.origin).toBe(first.origin);
-  await expect(next.ui('home-composer-input')).toHaveValue('new custom');
+  await expect(draftInput(next)).toHaveValue('new custom');
   await next.stop();
 });
 
 test('returning to a previously used port does not restore a deleted draft', async ({ desktop }) => {
   const first = await desktop.start();
-  await first.ui('home-composer-input').fill('obsolete draft');
+  await draftInput(first).fill('obsolete draft');
   const profile = await first.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.session.storagePath);
   await first.stop();
@@ -329,26 +324,26 @@ test('returning to a previously used port does not restore a deleted draft', asy
   desktop.env.OPENTV_PORT = new URL(first.origin).port;
   const next = await desktop.start();
   expect(next.origin).toBe(first.origin);
-  await expect(next.ui('home-composer-input')).toHaveValue('');
+  await expect(draftInput(next)).toHaveValue('');
   await next.stop();
 });
 
 test('a newly encountered legacy port contributes missing keys without rolling back newer edits', async ({ desktop }) => {
   const current = await desktop.start();
-  await current.ui('home-composer-input').fill('new custom');
+  await draftInput(current).fill('new custom');
   const port = new URL(current.origin).port === '41730' ? '41731' : '41730';
   // Stand in for an origin that was not discoverable during the first upgrade.
   await seedLegacyStorage(current, port, 'stale');
   await current.stop();
   desktop.env.OPENTV_PORT = port;
   const next = await desktop.start();
-  await expect(next.ui('home-composer-input')).toHaveValue('new custom');
+  await expect(draftInput(next)).toHaveValue('new custom');
   expect(await rendererEntries(next)).toContainEqual(['legacy.preference', 'keep']);
-  await next.ui('home-composer-input').fill('');
+  await draftInput(next).fill('');
   await next.stop();
   desktop.env.OPENTV_PORT = new URL(current.origin).port;
   const back = await desktop.start();
-  await expect(back.ui('home-composer-input')).toHaveValue('');
+  await expect(draftInput(back)).toHaveValue('');
   await back.stop();
 });
 
@@ -356,13 +351,11 @@ test('same-port retry retires a committed source before accepting a deletion', a
   const first = await desktop.start();
   const active = new URL(first.origin).port;
   const previous = active === '41730' ? '41731' : '41730';
-  await first.ui('home-composer-input').fill('new custom');
+  await draftInput(first).fill('new custom');
   // Native appData can survive across tests. Model the committed copy on
   // both origins explicitly instead of assuming the active one lacks this key.
-  const storageId = { securityOrigin: first.origin, isLocalStorage: true };
   const key = 'legacy.preference';
-  const client = await first.page.context().newCDPSession(first.page);
-  await client.send('DOMStorage.setDOMStorageItem', { storageId, key, value: 'keep' });
+  await rendererStorage(first, 'DOMStorage.setDOMStorageItem', { key, value: 'keep' });
   const profile = await seedLegacyStorage(first, previous, 'old draft');
   await first.stop();
   // Simulate interruption after the target write and before source cleanup.
@@ -370,24 +363,23 @@ test('same-port retry retires a committed source before accepting a deletion', a
   desktop.env.OPENTV_PORT = active;
   const retry = await desktop.start();
   expect(retry.origin).toBe(first.origin);
-  await expect(retry.ui('home-composer-input')).toHaveValue('new custom');
+  await expect(draftInput(retry)).toHaveValue('new custom');
   expect(await rendererEntries(retry)).toContainEqual([key, 'keep']);
-  const retryClient = await retry.page.context().newCDPSession(retry.page);
-  await retryClient.send('DOMStorage.removeDOMStorageItem', { storageId, key });
+  await rendererStorage(retry, 'DOMStorage.removeDOMStorageItem', { key });
   expect(new Map(await rendererEntries(retry)).has(key)).toBe(false);
-  await retry.ui('home-composer-input').fill('');
+  await draftInput(retry).fill('');
   await retry.stop();
   desktop.env.OPENTV_PORT = previous;
   const back = await desktop.start();
   expect(new URL(back.origin).port).toBe(previous);
-  await expect(back.ui('home-composer-input')).toHaveValue('');
+  await expect(draftInput(back)).toHaveValue('');
   expect(new Map(await rendererEntries(back)).has(key)).toBe(false);
   await back.stop();
 });
 
 test('first upgrade to a third port takes the latest write across unmarked origins', async ({ desktop }) => {
   const first = await desktop.start();
-  await first.ui('home-composer-input').fill('new custom');
+  await draftInput(first).fill('new custom');
   const profile = await first.app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.session.storagePath);
   await first.stop();
@@ -398,7 +390,7 @@ test('first upgrade to a third port takes the latest write across unmarked origi
   desktop.env.OPENTV_PORT = other;
   const second = await desktop.start();
   expect(new URL(second.origin).port).toBe(other);
-  await second.ui('home-composer-input').fill('second edit');
+  await draftInput(second).fill('second edit');
   await second.stop();
 
   await rm(join(profile, 'renderer-port'));
@@ -406,6 +398,6 @@ test('first upgrade to a third port takes the latest write across unmarked origi
   const next = await desktop.start();
   expect(next.origin).not.toBe(first.origin);
   expect(next.origin).not.toBe(second.origin);
-  await expect(next.ui('home-composer-input')).toHaveValue('second edit');
+  await expect(draftInput(next)).toHaveValue('second edit');
   await next.stop();
 });

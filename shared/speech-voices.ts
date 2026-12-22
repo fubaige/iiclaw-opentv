@@ -25,7 +25,10 @@ export function speechVoiceState(model: ModelDescriptor | undefined, data: Speec
   const canUseBuiltIn = canUseBuiltInVoice(model);
   const builtIn = model && !voices.length && !required && !account &&
     (!hasNamedVoice || (canUseBuiltIn && data.voiceSource === 'built-in'));
-  const acceptsVoiceId = model?.providerKind === 'atlascloud' && !!model.capabilities?.acceptsVoiceId;
+  const compatible = model?.providerKind === 'openai-compatible';
+  const acceptsVoiceId = compatible
+    ? !model.capabilities?.voices?.length && (model.capabilities?.acceptsVoiceId ?? !required)
+    : model?.providerKind === 'atlascloud' && !!model.capabilities?.acceptsVoiceId;
   const needsConfirmation = Boolean(conflict || (!requested && hasHistory && !builtIn));
   const verified = needsConfirmation ? undefined : resolveSpeechVoice(model, requested);
   // An omitted enum (even with a default) cannot invalidate an explicit ID. Never carry
@@ -33,7 +36,7 @@ export function speechVoiceState(model: ModelDescriptor | undefined, data: Speec
   const prior = data.previousVoice;
   const inherited = prior && prior.voiceId === requested && (prior.model !== model?.id || prior.providerId !== model?.providerId);
   const unlisted = !verified && !needsConfirmation && !inherited && requested &&
-    !model?.capabilities?.voices?.length && (account || acceptsVoiceId || (!required && model?.providerKind === 'openai-compatible'));
+    !model?.capabilities?.voices?.length && (account || acceptsVoiceId);
   const voice = verified || (unlisted ? requested : undefined);
   // A new account shot may have only a model ID while its individual schema is unavailable.
   // Defer to dispatch without choosing a voice, never bypass an existing shot's confirmation.

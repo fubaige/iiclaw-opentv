@@ -1,0 +1,33 @@
+name: Set up test browser
+description: Use the Linux runner's Chrome or install a cached Playwright fallback
+runs:
+  using: composite
+  steps:
+    # Match the Chrome baseline on GitHub's Ubuntu 24.04 image. Older
+    # browsers can fail to retry a dynamic import after a transient error.
+    - name: Locate system Chrome
+      shell: bash
+      run: |
+        chrome=$(command -v google-chrome || true)
+        if [[ -n "$chrome" ]]; then
+          version=$("$chrome" --product-version)
+          echo "System Chrome $version"
+          if (( ${version%%.*} < 158 )); then
+            chrome=""
+          fi
+        fi
+        echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+    - name: Cache Playwright and Chromium fallback
+      if: env.CHROME_PATH == ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-1.66.0
+    - name: Install fallback browser
+      if: env.CHROME_PATH == ''
+      shell: bash
+      run: |
+        npx --yes --ignore-scripts playwright@1.66.0 install chromium --no-shell
+        chrome=$(find ~/.cache/ms-playwright -name chrome -type f -print -quit)
+        "$chrome" --version
+        echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"

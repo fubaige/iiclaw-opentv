@@ -2,7 +2,7 @@
 // measurements and how to review a deliberate baseline change.
 const limits = {
   entryJs: 1_140_000, entryCss: 255_000, mainStartup: 210_000, mainJs: 510_000,
-  serverEntry: 1_270_000, serverStartup: 3_680_000, serverChunks: 15_450_000,
+  serverEntry: 1_270_000, serverStartup: 3_850_000, serverChunks: 15_450_000,
   // Preserve the previous application budget plus one pinned resolver per target, including notices.
   dmg: 236_000_000, zip: 230_000_000, nsis: 204_000_000, appImage: 243_000_000, asar: 1_850_000,
   sidecarMs: 5000, healthyMs: 6000, homeMs: 9000,

@@ -38,6 +38,9 @@ export class ExecutionRevision {
 
   get current() { return this.expected; }
 
+  /** Adopt a revision persisted through a controlled merge after a concurrent edit. */
+  adopt(revision: string | undefined) { if (revision !== undefined) this.expected = revision; }
+
   private enqueue<T>(fn: (revision?: string) => Promise<T>): Promise<T> {
     if (this.expected === undefined) return fn();
     const task = this.queue.then(() => fn(this.expected));

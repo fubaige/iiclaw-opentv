@@ -23,8 +23,9 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { configureTestChannel, updateChannel } from './update-channel.mjs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
+import { createRequire } from 'node:module';
+const channelConfig = createRequire(import.meta.url)('./channel.cjs');
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -47,10 +48,11 @@ const toastUri = 'opentv-update://restart/' + toastId;
 // second-instance on NexuWin after a Notification Center click.
 const nexuWinArgv = ['C:\\Open TV\\OpenTV.exe', '--allow-file-access-from-files', '--source-app-id', '--', toastUri];
 
-const stable = 'https://releases.open-design.ai/opentv/desktop/stable/';
+const stable = feedUrl('stable');
 
 test('the packaged provider checks stable R2 feeds and resolves both Mac blockmaps', async () => {
-  const { publish } = parse(await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8'));
+  const yaml = parse(await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8'));
+  const publish = { ...yaml.publish, url: channelConfig().publish.url };
   assert.deepEqual(publish, { provider: 'generic', url: stable, channel: 'latest', useMultipleRangeRequest: false });
   const zip = version => `${version}/${BRAND.internal.updateFeedCompatArtifactPrefix}-${version}-mac-arm64.zip`;
   for (const [platform, manifest] of [['win32', 'latest.yml'], ['darwin', 'latest-mac.yml']]) {
@@ -79,7 +81,9 @@ async function nsisFixture(t, signatureError = null, downloadStatus = 200) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-nsis-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const appUpdateConfigPath = path.join(dir, 'app-update.yml');
-  const { publish, nsis, win } = parse(await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8'));
+  const yaml = parse(await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8'));
+  const { nsis, win } = yaml;
+  const publish = { ...yaml.publish, url: channelConfig().publish.url };
   assert.equal(nsis.perMachine, false);
   const publisherName = win.signtoolOptions?.publisherName;
   requirePublisher(publisherName);
@@ -147,7 +151,7 @@ test('NSIS checks the stable artifact and its SHA-512 before arming silent insta
   assert.deepEqual(fixture.signatures, []);
   publish({ url, sha512 });
   await updates.check('scheduled');
-  assert.deepEqual(fixture.signatures, [['上海智启心源人工智能科技有限公司']]);
+  assert.deepEqual(fixture.signatures, [['智启心源']]);
   assert.deepEqual(calls.splice(0), [stable + url, 'ready 1.2.3']);
   fixture.quit(0);
   assert.deepEqual(calls, [[path.basename(url), ['--updated', '/S']]]);

@@ -1,0 +1,32 @@
+# CI, desktop trust boundaries, packaging and release infrastructure.
+/.github/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/build/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/config/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/electron-builder.yml @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/src/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/scripts/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/scripts/ci/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/scripts/release/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/scripts/sign-desktop-config.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/brand.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/brand.json @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/scripts/windows-signing/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/external-urls.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/api-environment.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/runtime-config.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/shared/test-endpoints.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/server/agent-models/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/server/desktop-extra-ca.ts @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/server/mcp/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/server/signed-config/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/desktop/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/integrations/dsh/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/packages/opentv/.npmrc @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+
+# Agent hooks, rules and generated guidance.
+/.agents/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.claude/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.codex/ @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/.gitattributes @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting
+/CLAUDE.md @PerishCode @heggria @alchemistklk @nettee @qd1993102 @lefarcen @luogao @ivy-ting

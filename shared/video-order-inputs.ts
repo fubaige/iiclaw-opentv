@@ -46,11 +46,12 @@ export function videoOrderInputKey(project: ProjectInputs, canvas: CanvasDocumen
  * before the key was stored only compare an explicitly selected model.
  */
 export function videoOrderInputsChanged(
-  order: Pick<VideoOrder, 'inputKey' | 'take'>,
+  order: Pick<VideoOrder, 'inputKey' | 'take' | 'compatible'>,
   project: ProjectInputs,
   canvas: CanvasDocument | undefined,
   node: CanvasNode,
 ): boolean {
+  if (order.compatible && node.data.providerId && node.data.providerId !== order.compatible.providerId) return true;
   if (order.inputKey) return order.inputKey !== videoOrderInputKey(project, canvas, node);
   const current = modelKey(node.data.model);
   return Boolean(current && current !== modelKey(order.take?.modelId));

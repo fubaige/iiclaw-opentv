@@ -49,6 +49,9 @@ export interface BrandConfig {
   local: LocalBrandAssets;
   generatedAt: string;
   source: string;
+  artifactPrefix?: string;
+  winExecutableName?: string;
+  shortcutName?: string;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -81,6 +84,9 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
   scheme: string;
   slug: string;
   profileName?: string;
+  artifactPrefix?: string;
+  winExecutableName?: string;
+  shortcutName?: string;
   local?: LocalBrandAssets;
 }): BrandConfig {
   const siteUrl = validSiteOrigin(siteConfig.siteUrl || options.siteUrl);
@@ -91,6 +97,17 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
   const slug = validSlug(options.slug);
   const appId = validAppId(options.appId);
   const deepLinkScheme = validScheme(options.scheme);
+  const winExecutableName = str(options.winExecutableName);
+  const shortcutName = str(options.shortcutName);
+  if (winExecutableName && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(winExecutableName)) {
+    throw new Error(`Invalid brand winExecutableName: ${winExecutableName}`);
+  }
+  if (shortcutName && /["$\r\n]/.test(shortcutName)) {
+    throw new Error(`Invalid brand shortcutName: ${shortcutName}`);
+  }
+  if (/["$\r\n]/.test(siteName)) {
+    throw new Error(`Unsafe brand productName: ${siteName}`);
+  }
   return {
     brandId: slug,
     productName: siteName,
@@ -110,6 +127,9 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
     appId,
     deepLinkScheme,
     slug,
+    ...(str(options.artifactPrefix) ? { artifactPrefix: str(options.artifactPrefix) } : {}),
+    ...(winExecutableName ? { winExecutableName } : {}),
+    ...(shortcutName ? { shortcutName } : {}),
     profileName: str(options.profileName) || slug,
     dataDirName: slug,
     local: options.local ?? {},

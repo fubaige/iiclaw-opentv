@@ -31,6 +31,11 @@ export function matchMedia(models: ModelDescriptor[], modality: string, request:
   const { model, providerId, prefix } = request;
   if (!providerId && incomplete) return { model, providerId, entry: undefined, conflict: false };
   const candidates = models.filter(entry => entry.modality === modality && (!providerId || entry.providerId === providerId));
+  // A keyless compatible endpoint can serve text and images, but cannot own a video job.
+  const eligible = (entries: ModelDescriptor[]) => {
+    if (modality !== 'video' || providerId || entries.length < 2) return entries;
+    return entries.filter(entry => entry.providerKind !== 'openai-compatible' || entry.available !== false);
+  };
   const exact = candidates.filter(entry => entry.id === model);
   if (!exact.length && prefix && !models.some(item => item.id === model && (!providerId || item.providerId === providerId))) {
     const bare = model.slice(prefix.length + 1);
@@ -38,7 +43,8 @@ export function matchMedia(models: ModelDescriptor[], modality: string, request:
     return { entry, model: bare, providerId: prefix, conflict: !bare || Boolean(providerId && providerId !== prefix) };
   }
   const matches = exact.length ? exact : candidates.filter(entry => entry.aliases?.some(alias => alias.toLowerCase() === model.toLowerCase()));
-  let entry = matches.length === 1 ? matches[0] : undefined;
+  const routes = eligible(matches);
+  let entry = routes.length === 1 ? routes[0] : undefined;
   if (!matches.length && !prefix && account.length) {
     entry = account.find(item => item.modality === modality && item.id === `opendesign:${model}`);
     if (!entry && modality === 'audio' && model === 'elevenlabs/v3/text-to-speech') {

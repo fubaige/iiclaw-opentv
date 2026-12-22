@@ -17,10 +17,21 @@ export function signedConfigChannel(env) {
 export function configureTestChannel(directory, env = process.env) {
   const file = new URL('electron-builder.yml', directory);
   const config = parse(readFileSync(file, 'utf8'));
-  config.publish.url = env.OPENTV_UPDATE_FEED_URL || String(config.publish.url).replace('/stable/', '/test/');
+  config.publish ||= { provider: 'generic' };
+  config.publish.url = env.OPENTV_UPDATE_FEED_URL || testFeedUrl(config.publish.url);
   writeFileSync(file, stringify(config));
   const pkg = new URL('package.json', directory);
   writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, 'utf8')), name: '@opentv/desktop-test' }));
+}
+
+function testFeedUrl(configured) {
+  if (typeof configured === 'string' && configured.includes('/stable/')) return configured.replace('/stable/', '/test/');
+  try {
+    const brand = JSON.parse(readFileSync(new URL('../../shared/brand.generated.json', import.meta.url), 'utf8'));
+    const base = brand.updateFeedUrl || (brand.siteUrl ? String(brand.siteUrl).replace(/\/+$/, '') + '/updates/desktop' : '');
+    if (base) return base.replace(/\/+$/, '') + '/test/';
+  } catch { /* tests may run without a generated brand */ }
+  return 'https://updates.invalid/opentv/desktop/test/';
 }
 
 /** Substitute ${env.*} placeholders in electron-builder.yml from the generated brand. */

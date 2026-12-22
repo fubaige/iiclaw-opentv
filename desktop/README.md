@@ -205,7 +205,7 @@ paths and fragments are rejected.
 ## OpenDesign Cloud connector
 
 Keep npm optional dependencies enabled. The root lock pins
-`@powerformer/vela-cli` 0.1.14. Native builds for macOS arm64/x64, Windows
+`@powerformer/vela-cli` 0.1.15. Native builds for macOS arm64/x64, Windows
 x64 and Linux x64 copy its platform-specific vela executable into
 `resources/app-server/connector`. The prebuild check fails before Vite if a native package is missing.
 To recover from `npm ci --omit=optional`, run `npm ci --include=optional`
@@ -329,7 +329,7 @@ only after the user chooses a destination, keeping the startup limit unchanged.
 | Main process startup modules | 206,001 | 210,000 |
 | All main process modules | 460,565 | 510,000 |
 | Sidecar entry | 994,254 | 1,270,000 |
-| Sidecar entry and transitive static imports | 3,282,008 | 3,680,000 |
+| Sidecar entry and transitive static imports | 3,282,008 | 3,850,000 |
 | All shared and lazy sidecar chunks | 13,927,593 | 15,450,000 |
 
 The PR probe measures fork through IPC readiness with an isolated profile.
@@ -605,7 +605,7 @@ with both reviewed names in the list. Update the exact-list assertion in
 
 1. Check that the signed candidate job passed the installer verification step.
    On a clean Windows 11 VM, inspect the UAC dialog and cancel it. Expect
-   **OpenTV** and **上海智启心源人工智能科技有限公司**. Install per user and
+   **OpenTV** and **智启心源**. Install per user and
    confirm the same publisher in Installed apps.
 2. Start from a signed release-profile build that already contains the pin.
    Test-profile builds disable updates. In an isolated VM, serve the stable

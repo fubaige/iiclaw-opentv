@@ -50,7 +50,8 @@ import {
 import { readCommittedModel } from '../agent-models/engine/index.ts';
 import { requiresSpecializedModel } from '../../shared/account-models.ts';
 import { listNativeModels } from './model-catalog.ts';
-import { isModelAvailable, NODE_RESOLUTIONS } from '../../shared/model-capabilities.ts';
+import { defaultVideoResolution, isModelAvailable, NODE_RESOLUTIONS } from '../../shared/model-capabilities.ts';
+import { defaultVideoGenerateAudioForId } from '../../shared/model-presentation.ts';
 import { DEFAULT_MODEL_BY_MODALITY, resolveModelAlias } from '../../shared/model-presets.ts';
 import type {
   AgentExecutionMode,
@@ -68,6 +69,7 @@ import type {
   CanvasNode,
   LocalAgentInfo,
   MentionItem,
+  ModelDescriptor,
   NodeType,
   StoryEntity,
 } from '../../shared/types.ts';
@@ -2100,6 +2102,15 @@ ${choiceHint}
     };
     let current = await read();
     const original = current.canvas;
+    // Auto-approve mode: image, video and audio generation run without an interactive confirmation prompt.
+    const runTool = tool === 'opentv_run_node' || tool === 'opentv_run_workflow';
+    const includesMediaGeneration = runTool && current.snapshot.nodes.some(
+      (node) => node.type === 'image' || node.type === 'video' || node.type === 'audio',
+    );
+    if (session.permissionMode === 'auto' && includesMediaGeneration) {
+      await guard.checkLogin?.();
+      return current.snapshot;
+    }
     // Keep a local editor grant separate from paid BYOK tools and other providers.
     const grantKey = ({ scope, nodes }: ChargeSnapshot) => JSON.stringify([
       tool, scope ?? [...new Set(nodes.filter(node => node.type !== 'editor').map(node => node.provider))].sort(),
@@ -2495,9 +2506,7 @@ ${choiceHint}
         const requestedResolution =
           typeof args.resolution === 'string'
             ? (args.resolution as CanvasNode['data']['resolution'])
-            : type === 'video'
-              ? '720p'
-              : undefined;
+            : undefined;
         // A text node created by create_canvas_node defaults to inference so routing treats it as LLM text.
         const requestedModel =
           typeof args.model === 'string' && args.model
@@ -2533,7 +2542,7 @@ ${choiceHint}
           aspectRatio: requestedAspectRatio,
           durationSec: requestedDurationSec,
           generateAudio: typeof args.generateAudio === 'boolean' ? args.generateAudio : undefined,
-          resolution: requestedResolution,
+          ...(requestedResolution ? { resolution: requestedResolution } : {}),
         };
         if (binding.clearModel) {
           nodeData.model = undefined;
@@ -2542,6 +2551,10 @@ ${choiceHint}
           if (binding.model !== undefined) nodeData.model = binding.model;
           if (binding.providerId !== undefined) nodeData.providerId = binding.providerId;
           if (binding.reconciledParams) Object.assign(nodeData, binding.reconciledParams);
+          if (type === 'video' && typeof nodeData.resolution !== 'string') {
+            const resolved = await this.providers.resolveModel(nodeData.model, 'video', nodeData.providerId).catch(() => undefined);
+            if (resolved?.model) nodeData.resolution = defaultVideoResolution(resolved.model);
+          }
         }
         if (type === 'audio' && (binding.model || binding.providerId)) routing?.bind(type, nodeData, false);
         const modeLower = (typeof nodeData.mode === 'string' ? nodeData.mode : '').trim().toLowerCase();
@@ -2564,6 +2577,11 @@ ${choiceHint}
         if (!nodeData.model && !(type === 'audio' && nodeData.providerId) && modality && !requiresSpecializedModel(nodeData) && !hasNonDefaultSubMode) {
           nodeData.model = DEFAULT_MODEL_BY_MODALITY[modality];
         }
+        // New video nodes default to native audio on whenever the resolved model supports it.
+        if (type === 'video' && typeof nodeData.generateAudio !== 'boolean') {
+          const defaultAudio = defaultVideoGenerateAudioForId(nodeData.model);
+          if (defaultAudio !== undefined) nodeData.generateAudio = defaultAudio;
+        }
         const { node, canvas: updated } = await this.projectStore.addNode(projectId, defaultCanvasId, {
           type,
           position: {
@@ -2580,7 +2598,7 @@ ${choiceHint}
         });
         return {
           result: {
-            ...routing?.report([node]),
+            ...routing?.report([node], updated),
             canvasRevision: updated.revision,
             nodeId: node.id,
             title: node.data.label,
@@ -2946,6 +2964,18 @@ ${choiceHint}
           if (binding.providerId !== undefined) nodeData.providerId = binding.providerId;
           if (binding.reconciledParams) Object.assign(nodeData, binding.reconciledParams);
         }
+        if (nodeType === 'video' && typeof nodeData.resolution !== 'string') {
+          const resolved = await this.providers.resolveModel(nodeData.model, 'video', nodeData.providerId).catch(() => undefined);
+          if (resolved?.model) nodeData.resolution = defaultVideoResolution(resolved.model);
+        }
+        if (nodeType === 'video' && typeof nodeData.generateAudio !== 'boolean') {
+          const defaultAudio = defaultVideoGenerateAudioForId(nodeData.model);
+          if (defaultAudio !== undefined) nodeData.generateAudio = defaultAudio;
+        }
+        if (nodeType === 'video' && typeof nodeData.resolution !== 'string') {
+          const resolved = await this.providers.resolveModel(nodeData.model, 'video', nodeData.providerId).catch(() => undefined);
+          if (resolved?.model) nodeData.resolution = defaultVideoResolution(resolved.model);
+        }
         if (nodeType === 'audio' && (binding.model || binding.providerId)) routing?.bind(nodeType, nodeData, false);
         const res = await this.projectStore.addNode(projectId, defaultCanvasId, {
           type: nodeType,
@@ -2953,7 +2983,7 @@ ${choiceHint}
           data: nodeData,
         }, options);
         emitEvent({ type: 'canvas:updated', projectId, canvasId: res.canvas.id, payload: { canvas: res.canvas } });
-        return { result: { ...routing?.report([res.node]), addedNode: summarizeNode(res.node), canvasId: res.canvas.id, canvasRevision: res.canvas.revision }, nodeId: res.node.id };
+        return { result: { ...routing?.report([res.node], res.canvas), addedNode: summarizeNode(res.node), canvasId: res.canvas.id, canvasRevision: res.canvas.revision }, nodeId: res.node.id };
       }
       case 'delete_node': {
         const nodeId = typeof args.nodeId === 'string' ? args.nodeId.trim() : '';
@@ -3079,6 +3109,20 @@ ${choiceHint}
             });
           }),
         );
+        const defaultVideoResolutionByModelId = new Map<number, string>();
+        {
+          let videoCatalog: ModelDescriptor[] | undefined;
+          for (let itemIdx = 0; itemIdx < nodesInput.length; itemIdx++) {
+            const item = nodesInput[itemIdx]!;
+            if (item.type !== 'video' || typeof item.resolution === 'string') continue;
+            const binding = resolvedBindings[itemIdx];
+            const modelId = binding?.model ?? (typeof item.model === 'string' ? item.model : undefined);
+            if (!modelId) continue;
+            videoCatalog ??= await this.providers.listModels({ modality: 'video' }).catch(() => []);
+            const model = videoCatalog.find((m) => m.id === modelId || m.aliases?.some((a) => a.toLowerCase() === modelId.toLowerCase()));
+            defaultVideoResolutionByModelId.set(itemIdx, model ? defaultVideoResolution(model) : '480p');
+          }
+        }
         const { canvas: updatedCanvas, meta } = await this.projectStore.mutateCanvas(
           projectId,
           defaultCanvasId,
@@ -3128,6 +3172,14 @@ ${choiceHint}
                 if (binding?.model !== undefined) nodeData.model = binding.model;
                 if (binding?.providerId !== undefined) nodeData.providerId = binding.providerId;
                 if (binding?.reconciledParams) Object.assign(nodeData, binding.reconciledParams);
+              }
+              if (nodeType === 'video' && typeof nodeData.generateAudio !== 'boolean') {
+                const defaultAudio = defaultVideoGenerateAudioForId(nodeData.model);
+                if (defaultAudio !== undefined) nodeData.generateAudio = defaultAudio;
+              }
+              if (nodeType === 'video' && typeof nodeData.resolution !== 'string') {
+                const resolved = defaultVideoResolutionByModelId.get(itemIdx);
+                if (resolved) nodeData.resolution = resolved;
               }
               if (nodeType === 'audio' && (binding?.model || binding?.providerId)) routing?.bind(nodeType, nodeData, false);
               const node: CanvasNode = {
@@ -3186,7 +3238,7 @@ ${choiceHint}
         return {
           result: {
             ...portraitChecks(updatedCanvas),
-            ...routing?.report(updatedCanvas.nodes.filter(n => meta.createdIds.includes(n.id))),
+            ...routing?.report(updatedCanvas.nodes.filter(n => meta.createdIds.includes(n.id)), updatedCanvas),
             createdNodeIds: meta.createdIds,
             refIdMap: Object.fromEntries(meta.refMap.entries()),
             createdEdges: meta.createdEdges,

@@ -62,8 +62,8 @@ import {
   VideoSubmissionUnknownError,
   type BeforeVideoDispatch,
   type VideoQueueStateEvent,
-  type VideoReceipt,
 } from '../providers/opendesign.ts';
+import type { VideoReceipt, VideoOrderUpdate } from '../providers/media-recovery.ts';
 import { getOpenDesignVideoQueue } from '../providers/opendesign-video-queue.ts';
 import { castVoices, compatibleVoice, speechVoices } from '../../shared/speech-voices.ts';
 import { emitEvent, type WorkflowOutcome } from '../events.ts';
@@ -86,6 +86,10 @@ import {
 } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
 
+function isWorkspaceFatalError(error: unknown): boolean {
+  return (error instanceof OpenDesignMediaError && (error.status === 401 || (error.status === 402 && error.phase !== 'download'))) || (error instanceof LinkError && (error.status === 401 || error.status === 402));
+}
+
 export interface ExecutionTrackingContext {
   ctx?: RequestTrackingContext;
   caller?: TrackingCaller;
@@ -102,6 +106,7 @@ export interface GeneratedMediaOutput {
 }
 
 export interface NodeModelValidationContext {
+  videoInputs?: { image?: string; lastImage?: string; referenceImages: string[]; video?: string };
   requireProvider?: boolean;
   imagePaths?: string[];
   consistencyImagePaths?: string[];
@@ -174,10 +179,11 @@ export interface ProviderGatewayLike extends AudioModelSource {
     imageEdited?: boolean;
   }>;
 
-  recoverVideo?(order: VideoOrder, update: (status: 'succeeded' | 'failed' | 'pending', cost?: number) => Promise<void>): Promise<Buffer | undefined>;
+  recoverVideo?(order: VideoOrder, update: VideoOrderUpdate, signal?: AbortSignal): Promise<Buffer | undefined>;
   isOpenDesignVideo?(node: CanvasNode, signal?: AbortSignal): Promise<boolean>;
   generateVideo(input: {
     beforeDispatch?: BeforeVideoDispatch;
+    useModelResolution?: boolean;
     onDispatchRejected?: () => void;
     onTerminalError?: (error: unknown) => void;
     onQueueState?: (state: VideoQueueStateEvent) => Promise<void> | void;
@@ -193,6 +199,8 @@ export interface ProviderGatewayLike extends AudioModelSource {
     durationSec?: number;
     frames?: number;
     generateAudio?: boolean;
+    promptMode?: string;
+    draftId?: string;
     firstFramePath?: string;
     lastFramePath?: string;
     referenceImagePaths?: string[];
@@ -212,6 +220,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
     model: string;
     providerId?: string;
     costUsd?: number;
+    draftId?: string;
   }>;
 
   generateAudio(input: {
@@ -1833,14 +1842,15 @@ export class WorkflowExecutor {
       const isExtend = videoMode === 'video-extend';
       const usesVideoInput =
         isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
+      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths;
+      const video = usesVideoInput ? upstream.videoClipPaths[0]?.path : undefined;
       return {
+        videoInputs: { image: firstFramePath, lastImage: lastFramePath, referenceImages, video },
         mode: isExtend && canonicalizeVideoMode(node.data.mode) !== 'video-extend' ? 'video-to-video' : videoMode,
         hasFirstFrame: Boolean(firstFramePath),
         hasLastFrame: Boolean(lastFramePath),
-        hasReferenceImages:
-          !(isTextToVideo || isLipsync || isUpscale || isExtend) &&
-          upstream.referenceImagePaths.length > 0,
-        hasVideoInput: usesVideoInput && upstream.videoClipPaths.length > 0,
+        hasReferenceImages: referenceImages.length > 0,
+        hasVideoInput: Boolean(video),
         hasAudioInput: isLipsync && upstream.audioTracks.length > 0,
       };
     }
@@ -2102,7 +2112,7 @@ export class WorkflowExecutor {
       order.actualCostUsd = cost;
       order.take.costUsd = cost ?? order.take.costUsd;
       await this.recordVideoOrder(projectId, order);
-    });
+    }, signal);
     if (!buffer) {
       if (order.status === 'failed') {
         const canvas = await this.setNodeStatus(projectId, canvasId, nodeId, 'error', {
@@ -2323,9 +2333,9 @@ export class WorkflowExecutor {
     let supersededOrder: VideoOrder | undefined; // Marked once the new order is accepted, with or without a receipt.
     const markSuperseded = async () => { if (supersededOrder) await this.recordVideoOrder(project.id, { ...supersededOrder, supersededBy: jobId }); supersededOrder = undefined; };
     let videoMetadataSource: NodeTake['outputMetadataSource'];
-    const setVideoOrder = (order: VideoOrder) => {
+    const setVideoOrder = async (order: VideoOrder) => {
+      await this.recordVideoOrder(project.id, order);
       videoOrder = order;
-      return this.recordVideoOrder(project.id, order);
     };
     let releaseStitchCommit: (() => void) | undefined;
     const onParentAbort = () => controller.abort(options.signal?.reason);
@@ -2365,6 +2375,7 @@ export class WorkflowExecutor {
     let currentNodeVisualStatus: NodeStatus = preRegisteredOwned || deferVideoRunning ? 'queued' : 'running';
     let usedModel = effectiveNode.data.model;
     let usedProviderId = effectiveNode.data.providerId;
+    let draftIdForTake: string | undefined;
     const checkCurrent = async () => {
       await options.checkLogin?.();
       await revision.check(readCanvas);
@@ -2403,7 +2414,7 @@ export class WorkflowExecutor {
           const { taskId, workspaceId, status, actualCostUsd } = order;
           job = this.upsertJob({ ...job, videoTask: { taskId, workspaceId, status, actualCostUsd } });
           const result = await this.restoreVideoOrder(latest, order, revision, controller.signal);
-          if (result.status === 'failed' && switched && !guarded) { // Final: submit the changed settings once.
+          if (result.status === 'failed' && switched && !guarded && !order.compatible) { // Final: submit the changed settings once.
             job = this.upsertJob({ ...job, videoTask: undefined });
             recovering = false;
             break recheck;
@@ -2436,7 +2447,7 @@ export class WorkflowExecutor {
       }
       if (!inputs && invalidInputs) throw invalidInputs;
       if (!inputs) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
-      const { upstream, videoMode, firstFramePath, lastFramePath } = inputs;
+      const { upstream, videoMode } = inputs;
       if (guarded) {
         await receipt.check();
         await receipt.claim(jobId);
@@ -2757,27 +2768,21 @@ export class WorkflowExecutor {
       } else if (effectiveNode.type === 'video') {
         const isLipsync = videoMode === 'lipsync';
         const isUpscale = videoMode === 'upscale';
-        const isExtend = videoMode === 'video-extend';
         const isTextToVideo = videoMode === 'text-to-video';
-
-        const upstreamVideoPath = upstream.videoClipPaths[0]?.path;
         const upstreamAudioPath = upstream.audioTracks[0]?.path;
-
         const requestedModel = effectiveNode.data.model?.trim() || undefined;
         usedModel = requestedModel;
         const durationSec = effectiveNode.data.durationSec ?? 5;
         const aspectRatio = effectiveNode.data.aspectRatio ?? project.aspectRatio ?? '9:16';
         resolvedTakeAspectRatio = aspectRatio;
         resolvedTakeDurationSec = durationSec;
-        if (!atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
+        if (!atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '480p';
         const videoPrompt =
           isTextToVideo || isLipsync || isUpscale
             ? combinedPrompt
             : combinedPrompt ||
               'smooth cinematic camera movement, natural atmospheric motion';
 
-        const usesVideoInput =
-          isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
         const inputKey = videoOrderInputKey(project, canvas, requestedNode);
         const batchCount = supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1)));
         const savedRefs: AssetRef[] = [];
@@ -2894,7 +2899,7 @@ export class WorkflowExecutor {
               const { taskId, workspaceId, status, actualCostUsd } = task;
               trace.videoReceipt(event);
               const take = {
-                id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: 'opendesign-account',
+                id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: task.compatible?.providerId ?? 'opendesign-account',
                 prompt: combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
                 mode: validationContext.mode, costUsd: actualCostUsd ?? estimatedCostUsd,
               };
@@ -2911,15 +2916,15 @@ export class WorkflowExecutor {
             negativePrompt: effectiveNode.data.negativePrompt,
             aspectRatio,
             resolution: resolvedTakeResolution,
+            useModelResolution: effectiveNode.data.resolution === undefined,
             durationSec,
             generateAudio: effectiveNode.data.generateAudio ?? false,
-            firstFramePath,
-            lastFramePath,
-            referenceImagePaths:
-              isTextToVideo || isLipsync || isUpscale || isExtend
-                ? []
-                : upstream.referenceImagePaths,
-            videoPath: usesVideoInput ? upstreamVideoPath : undefined,
+            promptMode: effectiveNode.data.promptMode,
+            draftId: effectiveNode.data.draftId,
+            firstFramePath: validationContext.videoInputs?.image,
+            lastFramePath: validationContext.videoInputs?.lastImage,
+            referenceImagePaths: validationContext.videoInputs?.referenceImages,
+            videoPath: validationContext.videoInputs?.video,
             audioPath: isLipsync ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
@@ -2942,6 +2947,7 @@ export class WorkflowExecutor {
           await markSuperseded();
           usedModel = res.model || requestedModel;
           usedProviderId = res.providerId || usedProviderId;
+          if (res.draftId) draftIdForTake = res.draftId;
           if (typeof res.costUsd === 'number') {
             totalVideoCost += res.costUsd;
             hasVideoProviderCost = true;
@@ -3224,6 +3230,7 @@ export class WorkflowExecutor {
         createdAt: new Date().toISOString(),
         modelId: usedModel,
         providerId: usedProviderId,
+        ...(draftIdForTake ? { draftId: draftIdForTake } : {}),
         ...(effectiveNode.type === 'audio' && updatePatch.outputAssets?.[0]?.role === 'voiceover'
           ? { voiceId: updatePatch.voiceId || effectiveNode.data.speakerVoice || effectiveNode.data.voiceId }
           : {}),
@@ -3280,24 +3287,62 @@ export class WorkflowExecutor {
         }
       }
 
-      canvas = await this.setNodeStatus(
-        project.id,
-        canvas.id,
-        nodeId,
-        'completed',
-        {
-          ...updatePatch,
-          lastCostUsd: costUsd,
-          lastDurationMs: durationMs,
-          errorMessage: undefined,
-          stale: false,
-          staleReason: undefined,
-          staleSince: undefined,
-        },
-        jobId,
-        revision,
-        runId,
-      );
+      let completed: CanvasDocument;
+      try {
+        completed = await this.setNodeStatus(
+          project.id,
+          canvas.id,
+          nodeId,
+          'completed',
+          {
+            ...updatePatch,
+            lastCostUsd: costUsd,
+            lastDurationMs: durationMs,
+            errorMessage: undefined,
+            stale: false,
+            staleReason: undefined,
+            staleSince: undefined,
+          },
+          jobId,
+          revision,
+          runId,
+        );
+      } catch (commitError) {
+        // A paid generation already finished and its output asset is saved.
+        // If a concurrent edit advanced the canvas (e.g. the editor reconciled
+        // a transient status), do not drop the finished take: merge only this
+        // node's produced output fields onto the latest canvas.
+        // A guarded non-video write still rejects concurrent edits; a paid
+        // video order that already produced its asset must be saved, not lost.
+        if (!(commitError instanceof CanvasRevisionConflictError) ||
+            (guarded && !videoOrder) || (!dispatched && !videoOrder)) {
+          throw commitError;
+        }
+        const mergedResult = await this.store.mutateCanvas<CanvasNode>(project.id, canvas.id, (latest) => {
+          const existing = latest.nodes.find(n => n.id === nodeId);
+          if (!existing) throw new Error(`Node not found: ${nodeId}`);
+          const mergedNode: CanvasNode = {
+            ...existing,
+            data: {
+              ...existing.data,
+              status: 'completed',
+              ...updatePatch,
+              lastCostUsd: costUsd,
+              lastDurationMs: durationMs,
+              errorMessage: undefined,
+              errorCode: undefined,
+              stale: false,
+              staleReason: undefined,
+              staleSince: undefined,
+            },
+          };
+          return { patch: { nodes: latest.nodes.map(n => n.id === nodeId ? mergedNode : n) }, meta: mergedNode };
+        });
+        completed = mergedResult.canvas;
+        revision.adopt(completed.revision);
+        emitEvent({ type: 'canvas:updated', projectId: project.id, canvasId: completed.id, payload: { canvas: completed } });
+      }
+      canvas = completed;
 
       const nodeLabel = latestNode.data.label || effectiveNode.type;
       const stalePropagated = await this.propagateDownstreamStale(
@@ -3378,7 +3423,7 @@ export class WorkflowExecutor {
       // Only definite submit rejections can release a dispatched operation.
       const rejected = ((error instanceof OpenDesignMediaError && error.phase === 'submit') || error instanceof LinkError)
         && [400, 401, 402, 403, 429].includes(error.status ?? 0);
-      const rejectionCode = rejected || (error instanceof OpenDesignMediaError && error.authExpired)
+      const rejectionCode = rejected || (error instanceof OpenDesignMediaError && (error.phase === 'download' || error.authExpired))
         ? (error instanceof OpenDesignMediaError ? error.limitCode : undefined) ?? error.billing?.code
           ?? (error.status === 401 ? 'auth_expired' : error.status === 429 ? 'rate_limited' : undefined)
         : undefined;
@@ -4346,9 +4391,7 @@ export class WorkflowExecutor {
                     !signal.aborted,
                   );
                   if (childCancelled) return;
-                  const workspaceFatal =
-                    (err instanceof OpenDesignMediaError || err instanceof LinkError) &&
-                    (err.status === 401 || err.status === 402);
+                  const workspaceFatal = isWorkspaceFatalError(err);
                   if (stopOnError || workspaceFatal || err instanceof CanvasRevisionConflictError || pendingVideoStopsQueue(err, isAdaptation)) {
                     if (!stopQueuedController.signal.aborted) stopQueuedController.abort(siblingStopReason);
                   }
@@ -4416,9 +4459,7 @@ export class WorkflowExecutor {
             executedNodes += 1;
             failedNodes += 1;
             if (firstFailureError === undefined) firstFailureError = reason;
-            const workspaceFatal =
-              (reason instanceof OpenDesignMediaError || reason instanceof LinkError) &&
-              (reason.status === 401 || reason.status === 402);
+            const workspaceFatal = isWorkspaceFatalError(reason);
             let adaptationPauseError: Error | undefined;
             if (isAdaptation) {
               if (

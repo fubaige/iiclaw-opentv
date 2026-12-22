@@ -31,7 +31,7 @@ import { ElapsedTime, sourceClock } from './ElapsedTime';
 import { currentObservation, directVideoNotice, reviewNotice, revisionFromIssue, seekFilm, supportsRevision } from './film-review';
 import { useI18n } from '../../store/useI18n';
 import { useAppStore } from '../../store/useAppStore';
-import { isContentSafetyError } from '../../utils/errorDisplay';
+import { humanizeVideoDownloadErrorForAdaptation, isContentSafetyError } from '../../utils/errorDisplay';
 import { videoOrders } from '../../i18n/video-orders';
 import { ProductionSettings, useProductionModels } from './ProductionSettings';
 import { isNodeDone, nodePrimaryAssetUrl, ShotOrderChoice, shotRecoveries, switchedOrderError, switchedShotOrder, type ShotRecovery } from './ShotOrderChoice';
@@ -51,15 +51,14 @@ interface AdaptProductionStageProps {
 }
 
 const issueKind = { picture: '画面', motion: '动作', sound: '声音', story: '剧情' };
-
 const isNodeContentSafety = (text: string) => isContentSafetyError(text) || /safety|风控|违规/i.test(text);
-
 function needsRevision(node?: CanvasNode) {
   return node?.data.status === 'error' && isNodeContentSafety(node.data.errorMessage || '');
 }
-
-function humanizeNodeError(raw?: string): string {
+export function humanizeNodeError(raw?: string): string {
   if (!raw) return '这一镜生成未成功，可直接点下方按钮重试。';
+  const downloadError = humanizeVideoDownloadErrorForAdaptation(raw);
+  if (downloadError) return downloadError;
   const sanitized = sanitizeUserErrorMessage(raw, true);
   if (sanitized && sanitized !== raw) return sanitized;
   const lower = raw.toLowerCase();

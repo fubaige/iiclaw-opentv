@@ -562,6 +562,9 @@ export function resolveNodeModeSwitchPatch({
           patch.generateAudio = true;
         } else if (audioCap === 'unsupported') {
           patch.generateAudio = false;
+        } else if (audioCap === 'toggle' && (nodeData.generateAudio === undefined || targetModel.id !== nodeData.model)) {
+          // Default new/unspecified video nodes to native audio when the model supports it.
+          patch.generateAudio = true;
         }
       }
     }

@@ -12,5 +12,5 @@ export function restoreOnlyVideoOrder(project: ProjectMetadata, canvas: CanvasDo
 // Keep the existing manual recovery requirement for settled guarded downloads.
 // A timeout can also be settled if a previous status check failed to download.
 export function recoveringJobId(order?: VideoOrder) {
-  return order && (order.status === 'pending' || order.waitTimedOut) ? order.jobId ?? order.id : undefined;
+  return order && (order.compatible || order.status === 'pending' || order.waitTimedOut) ? order.jobId ?? order.id : undefined;
 }

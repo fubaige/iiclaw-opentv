@@ -2,6 +2,7 @@ import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
 import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
+import { isKling45VideoModelId } from './video-model-modes.ts';
 import { isSeedanceModel } from './compatible-provider.ts';
 import { atlasUpscalerForNode, findCuratedModel, resolveModelAlias, validUpscaleSpec } from './model-presets.ts';
 import { isOfficialVideoUpscalerId } from './official-upscaler.ts';
@@ -394,8 +395,8 @@ export function imageReferenceModelError(
   locale: NodeValidationLocale = 'zh-CN',
 ): string | undefined {
   if (model.modality === 'image' && normalizeImageMode(mode, model.id) !== 'upscale' &&
-      model.supportedModes?.length === 1 && model.supportedModes[0] === 'text-to-image' &&
-      !model.supportsReferenceImages) {
+      ((model.compatible && model.capabilities?.supportsImageEdits === false) || (model.supportedModes?.length === 1 &&
+        model.supportedModes[0] === 'text-to-image' && !model.supportsReferenceImages))) {
     return validationMessage('image_reference_model_conflict', locale);
   }
 }
@@ -808,6 +809,10 @@ export function validateResolvedNodeInputs(
       return null;
     }
     case 'video': {
+      // Kling 4.5 draft_id upscale (480p draft → 1080p final) needs no prompt or frames.
+      if (String(node.data.draftId ?? '').trim() && isKling45VideoModelId(node.data.model)) {
+        return null;
+      }
       const videoMode = input.videoMode ?? normalizeVideoMode(
         node.data.mode,
         node.data.model,

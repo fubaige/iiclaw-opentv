@@ -22,7 +22,7 @@ export interface AccountLoginFinishRecord {
   readonly error?: unknown;
 }
 
-// Vela 0.1.14 emits these frames alongside human-readable output. Never retain
+// Vela 0.1.15 emits these frames alongside human-readable output. Never retain
 // the original line, user code, or any unknown field in the result.
 export class VelaLoginProgress {
   stage?: AuthStage;

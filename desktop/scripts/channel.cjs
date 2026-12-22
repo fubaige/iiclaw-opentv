@@ -73,8 +73,17 @@ module.exports = ({ platform = process.platform, env = process.env } = {}) => {
   const artifact = brand.artifactPrefix + '-${version}-${os}-${arch}';
   const schemes = candidate ? internal.candidateDeepLinkSchemes : internal.deepLinkSchemes;
   const legacySchemes = candidate ? [] : internal.legacyDeepLinkSchemes;
+  const down = (value) => String(value || '').replace(/\/+$/, '');
+  const feedBase = generated.updateFeedUrl
+    ? down(generated.updateFeedUrl)
+    : generated.siteUrl ? `${down(generated.siteUrl)}/updates/desktop` : '';
+  const publish = {
+    provider: 'generic',
+    url: feedBase ? `${feedBase}/stable/` : 'https://updates.invalid/opentv/desktop/stable/',
+  };
   return {
     appId: candidate ? internal.candidateAppId : internal.appId,
+    publish,
     // Builds require native media tools. On Windows Electron's toast activator
     // reads the PE ProductName (not app.name) to create or replace <name>.lnk.
     productName: platform === 'win32' ? name : internal.macBundleBaseName,
@@ -87,12 +96,13 @@ module.exports = ({ platform = process.platform, env = process.env } = {}) => {
     artifactName: artifact + '.${ext}',
     mac: {
       extendInfo: {
+        CFBundleExecutable: brand.displayName,
         CFBundleDisplayName: brand.displayName,
         NSMicrophoneUsageDescription: brand.displayName + ' uses the microphone to hear your voice commands.',
         NSScreenCaptureUsageDescription: brand.displayName + ' captures your screen to provide real-time visual controls and on-screen guidance.',
       },
     },
-    linux: { maintainer: brand.maintainer },
+    linux: { maintainer: brand.maintainer, executableName: internal.linuxExecutableName },
     portable: { artifactName: artifact + '-portable.${ext}' },
     nsis: { artifactName: artifact + '-setup.${ext}', shortcutName: shortcut, uninstallDisplayName: name },
     protocols: [{ name, schemes: [...new Set([...schemes, ...legacySchemes])] }],

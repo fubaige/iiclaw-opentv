@@ -1,3 +1,5 @@
+import type { NodeModelValidationContext } from '../workflows/executor.ts';
+import { isSpeechRequest } from './compatible-speech.ts';
 import { configuredModelDefaults, effectiveModelDefaults, recordModelChoices } from './model-preferences.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import type { CatalogQuery } from './catalog-query.ts';
@@ -15,7 +17,9 @@ import {
 } from '../../shared/ui-preferences.ts';
 import { graphVideoDefault } from './graph-video-policy.ts';
 import { videoChoices } from '../../shared/run-review.ts';
-import { compatibleMediaFallback, isArkMediaModel, isArkProvider, isArkVideoModel, missingArkKey, requiresCompatibleKey } from '../../shared/compatible-provider.ts';
+import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, requiresCompatibleKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
+import { compatibleSfxDefault } from './compatible-sfx.ts';
+import { editInputs } from './compatible-image.ts';
 import { compatibleImageSpec } from '../../shared/ark-image.ts';
 import { accountModality, missingAccountModelMessage, requiresSpecializedModel } from '../../shared/account-models.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -44,6 +48,7 @@ import {
   canonicalizeAudioRequest,
   canonicalizeImageMode,
   canonicalizeVideoMode,
+  defaultVideoResolution,
   inferModeFromModelId,
   isModelAvailable,
   matchOpenDesignModel,
@@ -71,6 +76,7 @@ import type {
   ProviderSaveInput,
   ProviderTestInput,
   ProviderTestResult,
+  VideoOrder,
   UserSettingsConfig,
 } from '../../shared/types.ts';
 import {
@@ -93,14 +99,14 @@ import {
   clearCompatibleModelsCache,
   resetCompatibleFailures,
   configureCompatibleProxy,
-  generateArkVideo,
   generateCompatibleImage,
+  generateCompatibleSfx,
   generateCompatibleSpeech,
   generateByokText,
   listCompatibleModels,
   testCompatibleConnection,
 } from './compatible.ts';
-import { MissingProviderCredentialsError } from './errors.ts';
+import { MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import type { FrameReviewRequest } from '../remake/keyframe-review.ts';
 import { READER } from '../remake/episode-video.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
@@ -108,7 +114,9 @@ import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
-import { checkProviderSupport, localFallback } from './provider-support.ts';
+import type { VideoReceipt, VideoOrderUpdate } from './media-recovery.ts';
+import { generateCompatibleVideo, recoverCompatibleVideo } from './compatible-video.ts';
+import { canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, localFallback, pinnedCompatibleVideo } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
@@ -123,7 +131,7 @@ import {
   clearOpenDesignCaches, withWorkflowAccount, hasWorkflowAccount,
   generateOpenDesignAudio, generateOpenDesignImage, generateOpenDesignText, generateOpenDesignVideo,
   validateOpenDesignSpeechVoice, recoverOpenDesignVideo,
-  type BeforeVideoDispatch, type VideoQueueStateEvent, type VideoReceipt,
+  type BeforeVideoDispatch, type VideoQueueStateEvent,
   getAccountBalanceUsd as getOpenDesignAccountBalanceUsd,
   getAccountStatus as getOpenDesignAccountStatus,
   getAgentLinkProfile as getOpenDesignAgentLinkProfile,
@@ -206,6 +214,7 @@ export interface ImageGenerationRequest {
 }
 
 export interface VideoGenerationRequest {
+  useModelResolution?: boolean;
   beforeDispatch?: BeforeVideoDispatch;
   onDispatchRejected?: () => void;
   onTerminalError?: (error: unknown) => void;
@@ -227,6 +236,8 @@ export interface VideoGenerationRequest {
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;
+  promptMode?: string;
+  draftId?: string;
   extraParams?: Record<string, unknown>;
   saveToPath?: string;
   idempotencyKey?: string;
@@ -256,20 +267,8 @@ export interface AudioGenerationRequest {
   signal?: AbortSignal;
 }
 
-export interface ResolveModelContext {
+export interface ResolveModelContext extends NodeModelValidationContext {
   requireTextModel?: boolean;
-  requireProvider?: boolean;
-  imagePaths?: string[];
-  consistencyImagePaths?: string[];
-  missingImageInput?: boolean;
-  aspectRatio?: AspectRatio;
-  mode?: string;
-  audioTrackKind?: 'voiceover' | 'bgm' | 'sfx';
-  hasFirstFrame?: boolean;
-  hasLastFrame?: boolean;
-  hasReferenceImages?: boolean;
-  hasVideoInput?: boolean;
-  hasAudioInput?: boolean;
 }
 
 export interface NodeModelBindingInput {
@@ -279,7 +278,7 @@ export interface NodeModelBindingInput {
   initializeVoice?: boolean;
   previousProviderId?: string;
   previousModel?: string;
-  graphMedia?: (type: NodeType, request: MediaRequest) => ReturnType<typeof matchMedia>;
+  graphMedia?: (type: NodeType, request: MediaRequest, audioMode?: string) => ReturnType<typeof matchMedia>;
   model?: string;
   providerId?: string;
   mode?: string;
@@ -315,9 +314,11 @@ export interface MediaGenerationResult {
   predictionId?: string;
   estimatedCostUsd: number;
   outputs: MediaAssetBuffer[];
+  /** Kling 4.5 480p draft render credential (draft_id) for 1080p upscale. */
+  draftId?: string;
 }
 
-export { MissingProviderCredentialsError };
+export { MissingProviderCredentialsError, ModelUnavailableError };
 
 export class MissingArkCredentialsError extends MissingProviderCredentialsError {
   constructor(message = 'Volcengine Ark API key is missing. 请在模型供应商设置中启用火山方舟并配置 API Key。') {
@@ -417,12 +418,8 @@ function resolveDefaultAtlasModel(modality: ModelModality, context?: ResolveMode
   }
   if (modality === 'audio') {
     const audioMode = canonicalizeAudioRequest(context?.mode, context?.audioTrackKind);
-    if (audioMode === 'text-to-music') {
-      return 'minimax/music-3.0';
-    }
-    if (audioMode === 'text-to-sfx') {
-      return 'elevenlabs/sfx-v3/text-to-sound-effects';
-    }
+    if (audioMode === 'text-to-music') return 'minimax/music-3.0';
+    if (audioMode === 'text-to-sfx') return 'elevenlabs/sfx-v3/text-to-sound-effects';
     return DEFAULT_MODEL_BY_MODALITY.audio;
   }
   return DEFAULT_MODEL_BY_MODALITY.text;
@@ -451,17 +448,6 @@ export class NoAccountModelError extends Error {
     this.providerId = missingProvider?.id;
     this.providerName = missingProvider?.name;
     this.providerDisabled = missingProvider?.disabled;
-  }
-}
-
-export class ModelUnavailableError extends Error {
-  readonly modelId: string;
-  readonly alternatives: string[];
-  constructor(modelId: string, message: string, alternatives: string[] = []) {
-    super(message);
-    this.name = 'ModelUnavailableError';
-    this.modelId = modelId;
-    this.alternatives = alternatives;
   }
 }
 
@@ -783,7 +769,7 @@ type ModelCatalog = { models: ModelDescriptor[]; warnings: ModelCatalogWarning[]
 
 export class ProviderService {
   readonly configPath: string;
-  private readonly arkTasks = new Map<string, Promise<string>>();
+  private readonly compatibleVideoTasks: import('./video-submission.ts').VideoSubmissions = new Map();
   private writeQueue: Promise<void> = Promise.resolve();
   private readonly modelCatalogCache = new Map<string, { fetchedAt: number; result: ModelCatalog; retries: Array<() => number>; request: number }>();
   private readonly modelCatalogInFlight = new Map<string, Promise<ModelCatalog>>();
@@ -1202,18 +1188,18 @@ export class ProviderService {
                   : 'openai-compatible');
 
       const nextBaseUrl = (input.baseUrl ?? prev?.baseUrl)?.trim() || undefined;
-      if ((prev?.apiKey?.trim() || hasEncryptedKey(stored)) && prev && input.apiKey === undefined &&
-        (kind !== prev.kind || nextBaseUrl !== (prev.baseUrl?.trim() || undefined))) {
+      const rebound = prev && (kind !== prev.kind || nextBaseUrl !== (prev.baseUrl?.trim() || undefined));
+      if (rebound && (prev?.apiKey?.trim() || hasEncryptedKey(stored)) && input.apiKey === undefined) {
         throw new MissingProviderCredentialsError(
           'Re-enter the API Key for the new Base URL or provider type. 更改地址或供应商类型后，请重新填写 API Key。',
         );
       }
-
       const nextApiKey = input.apiKey !== undefined ? input.apiKey.trim() : stored?.apiKey;
-
+      const resetModels = rebound && (prev.kind === 'openai-compatible' || kind === 'openai-compatible') &&
+        (kind !== prev.kind || !sameCompatibleGateway(prev.baseUrl, nextBaseUrl));
+      const customModels = resetModels ? undefined : input.customModels ?? prev?.customModels;
       const next: ProviderConfig = {
-        id,
-        kind,
+        id, kind,
         name: input.name?.trim() || prev?.name || id,
         enabled: input.enabled ?? prev?.enabled ?? true,
         ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
@@ -1222,11 +1208,10 @@ export class ProviderService {
         ...(input.defaultImageModel !== undefined ? { defaultImageModel: input.defaultImageModel } : prev?.defaultImageModel ? { defaultImageModel: prev.defaultImageModel } : {}),
         ...(input.defaultVideoModel !== undefined ? { defaultVideoModel: input.defaultVideoModel } : prev?.defaultVideoModel ? { defaultVideoModel: prev.defaultVideoModel } : {}),
         ...(input.defaultAudioModel !== undefined ? { defaultAudioModel: input.defaultAudioModel } : prev?.defaultAudioModel ? { defaultAudioModel: prev.defaultAudioModel } : {}),
-        ...(input.customModels !== undefined ? { customModels: input.customModels } : prev?.customModels ? { customModels: prev.customModels } : {}),
+        ...(customModels && { customModels }),
         ...(input.notes !== undefined ? { notes: input.notes } : prev?.notes ? { notes: prev.notes } : {}),
         updatedAt: new Date().toISOString(),
       };
-
       if (hasEncryptedKey(stored) && input.apiKey === undefined) {
         existingList[idx] = { ...stored, ...next };
       } else if (idx >= 0) existingList[idx] = next;
@@ -1524,7 +1509,8 @@ export class ProviderService {
         if (!input.catalogOnly) return testCompatibleConnection({ providerId: id, baseUrl, apiKey });
         let failed = false;
         models = await listCompatibleModels({
-          providerId: id, baseUrl, apiKey, customModels: provider.customModels, preview: true,
+          providerId: id, baseUrl, apiKey, preview: true,
+          customModels: !changed || sameCompatibleGateway(provider.baseUrl, baseUrl) ? provider.customModels : undefined,
           onCatalogFailure: (error) => {
             failed = true;
             if (error !== undefined) catalogError = error;
@@ -1692,13 +1678,13 @@ export class ProviderService {
   private async collectModelsWithWarnings(
     enabledProviders: ProviderConfig[],
     opts: CatalogQuery,
-    onCatalogFailure?: (retryAt?: () => number) => void,
+    onCatalogFailure?: (retryAt: (() => number) | undefined, providerId: string) => void,
   ): Promise<ModelCatalog> {
     const warnings: ModelCatalogWarning[] = [];
     const lists = await Promise.all(
       enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
         const reportFailure = (_error?: unknown, retryAt?: () => number) => {
-          onCatalogFailure?.(retryAt);
+          onCatalogFailure?.(retryAt, p.id);
           if (opts.refresh) warnings.push({
             providerId: p.id, code: 'provider_catalog_failed', message: 'Failed to fetch the provider catalog.',
           });
@@ -1762,19 +1748,19 @@ export class ProviderService {
 
     opts.signal?.throwIfAborted();
     const seen = new Set<string>();
+    const effects: ModelDescriptor[] = [];
     let combined: ModelDescriptor[] = [];
     for (const group of lists) {
       for (const m of group) {
         const key = `${m.providerId}::${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        combined.push(m);
+        // Keep existing implicit audio defaults ahead of newly enabled effects.
+        (m.compatible?.protocol === 'elevenlabs-sfx' ? effects : combined).push(m);
       }
     }
-
-    if (opts.modality) {
-      combined = combined.filter((m) => m.modality === opts.modality);
-    }
+    if (effects.length) combined = combined.concat(effects);
+    if (opts.modality) combined = combined.filter(m => m.modality === opts.modality);
     if (opts.query?.trim()) {
       const q = opts.query.trim().toLowerCase();
       combined = combined.filter(
@@ -1802,8 +1788,8 @@ export class ProviderService {
     const all = providers ?? (requests.length ? await this.loadInternalProviders() : []);
     const channels = all.filter(p => (p.kind === 'openai-compatible' || p.kind === 'atlascloud') &&
       isByokProviderReady(p) && requests.some(req => !req.providerId || p.id === req.providerId));
-    let incomplete = false;
-    const { models } = await this.collectModelsWithWarnings(channels, {}, () => { incomplete = true; });
+    const failed = new Set<string>();
+    const { models } = await this.collectModelsWithWarnings(channels, {}, (_, id) => failed.add(id));
     const atlas = channels.some(p => p.kind === 'atlascloud');
     const useAccount = (req: MediaRequest) => !req.prefix && (req.providerId === 'opendesign-account' || req.providerId === 'iiclaw-official' ||
       (!atlas && (!req.providerId || req.providerId === 'atlascloud')));
@@ -1811,10 +1797,20 @@ export class ProviderService {
       all.filter(p => p.enabled && (p.kind === 'opendesign-account' || p.kind === 'iiclaw-official')), {},
     ) : [];
     const ark = channels.filter(channel => isArkProvider(channel.id, channel.baseUrl ?? ''));
-    return (type: string, request: MediaRequest) => {
+    return (type: string, request: MediaRequest, audioMode?: string) => {
+      if (type === 'audio' && audioMode === 'text-to-sfx' && !request.model && request.providerId) {
+        const channel = channels.find(p => p.id === request.providerId);
+        request = { ...request, model: compatibleSfxDefault(models, channel) };
+      }
       const knownArk = ark.length === 1 && isArkMediaModel(type, request.model) &&
         models.some(entry => entry.providerId === ark[0].id && entry.modality === type && entry.id === request.model);
-      return matchMedia(models, type, request, incomplete && channels.length > 1 && !knownArk, useAccount(request) ? account : []);
+      const eligible = type === 'video' ? channels.filter(p => p.kind !== 'openai-compatible' || p.apiKey?.trim()) : channels;
+      const incomplete = eligible.length > 1 && !knownArk && eligible.some(p => failed.has(p.id));
+      const match = matchMedia(models, type, request, incomplete, useAccount(request) ? account : []);
+      if (type === 'video' && request.providerId && failed.has(request.providerId) && !match.entry && !match.conflict) {
+        match.entry = pinnedCompatibleVideo(channels.find(p => p.id === request.providerId), match.model, models);
+      }
+      return match;
     };
   }
 
@@ -1907,7 +1903,8 @@ export class ProviderService {
     const media = !localOnly && fallbackModality !== 'text' && mediaRequest(providers, fallbackModality, rawId, explicitProviderId);
     if (media) {
       const select = await this.mediaCatalog([media], enabled);
-      const { entry: model, providerId, conflict, model: bare } = select(fallbackModality, media);
+      const audioMode = canonicalizeAudioRequest(context?.mode, context?.audioTrackKind);
+      const { entry: model, providerId, conflict, model: bare } = select(fallbackModality, media, audioMode);
       if (!conflict) checkSavedKey(providers, providerId);
       const provider = pickProvider(providerId);
       if (!model && !conflict && missingArkKey(providers, fallbackModality, bare, providerId ?? media.prefix)) {
@@ -2266,12 +2263,7 @@ export class ProviderService {
             const baseUrl = customProvider.baseUrl?.trim() ?? '';
             if (!baseUrl) return false;
             if (fallbackModality === 'text') return true;
-            if (fallbackModality === 'video') {
-              return (
-                Boolean(customProvider.apiKey?.trim()) &&
-                isArkVideoModel(customProvider.id, baseUrl, resolvedId)
-              );
-            }
+            if (fallbackModality === 'video') return canResolveCompatibleVideo(customProvider, resolvedId);
             const hasExplicitModalityDefault =
               fallbackModality === 'image'
                 ? Boolean(customProvider.defaultImageModel?.trim())
@@ -2298,18 +2290,16 @@ export class ProviderService {
           );
         }
 
-        const fallbackModelId =
-          customProvider.kind === 'openai-compatible'
-            ? rawId ||
-              (fallbackModality === 'text'
-                ? customProvider.defaultTextModel?.trim() || resolvedId
-                : fallbackModality === 'image'
-                  ? customProvider.defaultImageModel?.trim() || resolvedId
-                  : fallbackModality === 'audio'
-                    ? customProvider.defaultAudioModel?.trim() || resolvedId
-                    : resolvedId)
-            : resolvedId;
+        const defaults = { text: customProvider.defaultTextModel, image: customProvider.defaultImageModel,
+          audio: customProvider.defaultAudioModel, video: customProvider.defaultVideoModel };
+        const fallbackModelId = customProvider.kind === 'openai-compatible'
+          ? rawId || defaults[fallbackModality]?.trim() || resolvedId : resolvedId;
 
+        if (customProvider.kind === 'openai-compatible' && fallbackModality === 'video') {
+          const model = pinnedCompatibleVideo(customProvider, fallbackModelId, allModels);
+          if (!model) throw new ModelUnavailableError(fallbackModelId, missingMediaModel(customProvider.id, 'video', fallbackModelId));
+          return { model, provider: customProvider };
+        }
         return {
           model: {
             id: fallbackModelId,
@@ -2586,6 +2576,10 @@ export class ProviderService {
       }
       if (fullPatch.resolution !== undefined && input.resolution !== undefined) {
         filtered.resolution = fullPatch.resolution;
+      } else if (input.nodeType === 'video' && input.resolution === undefined) {
+        // New video nodes without an explicit resolution start at the model's
+        // lowest supported resolution (480p when available).
+        filtered.resolution = defaultVideoResolution(picked);
       }
       if (fullPatch.durationSec !== undefined && input.durationSec !== undefined) {
         filtered.durationSec = fullPatch.durationSec;
@@ -2596,10 +2590,11 @@ export class ProviderService {
     const localModel = routedH3Model(providers, rawModel, rawProviderId, modality);
     const media = !localModel && modality !== 'text' && mediaRequest(providers, modality, rawModel, rawProviderId || undefined);
     if (media && input.graphMedia) {
-      if (!media.model && modality === 'audio') {
+      const audioMode = canonicalizeAudioRequest(input.mode, input.audioTrackKind);
+      if (!media.model && modality === 'audio' && audioMode !== 'text-to-sfx') {
         media.model = enabled.find(provider => provider.id === media.providerId)?.defaultAudioModel?.trim() ?? '';
       }
-      const match = input.graphMedia(input.nodeType, media);
+      const match = input.graphMedia(input.nodeType, media, audioMode);
       if (match.conflict) throw new ModelUnavailableError(rawModel, missingMediaModel(rawProviderId, modality, rawModel));
       if (modality === 'audio' && !match.providerId && /^doubao-seed-audio-/i.test(rawModel)) {
         return { providerId: 'volcengine-ark', model: rawModel };
@@ -2713,9 +2708,7 @@ export class ProviderService {
       const readyByok = enabled.filter(
         (p) =>
           isByokProviderReady(p) &&
-          (modality !== 'video' ||
-            p.kind !== 'openai-compatible' ||
-            Boolean(p.baseUrl?.trim() && isArkVideoModel(p.id, p.baseUrl, rawModel))),
+          (modality !== 'video' || p.kind !== 'openai-compatible' || canResolveCompatibleVideo(p, rawModel)),
       );
       if (readyByok.length > 0) {
         const resolvedAlias = resolveModelAlias(rawModel);
@@ -2992,9 +2985,10 @@ export class ProviderService {
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     checkProviderSupport(provider, 'image', model.id);
     req = { ...req, referenceImages: withConsistencyImages(model, provider, req.referenceImages, req.consistencyImagePaths) };
+    checkCompatibleLimits(model, req);
     if (req.referenceImages?.length) assertImageReferenceSupport(model, provider, req.mode);
     // OpenDesign validates the catalog and uploads references before submitting a task.
-    if (provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official') await req.beforeDispatch?.();
+    if (provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official' && provider.kind !== 'openai-compatible') await req.beforeDispatch?.();
 
     if (req.referenceImages?.length && provider.kind !== 'openai-compatible') {
       for (const ref of req.referenceImages) {
@@ -3081,7 +3075,7 @@ export class ProviderService {
       });
       const outputs = await saveOutputIfRequested(imgs, req.saveToPath);
       return {
-        modelId: model.id,
+        imageEdited: Boolean(req.referenceImages?.length), modelId: model.id,
         providerId: provider.id,
         estimatedCostUsd: 0,
         outputs,
@@ -3159,7 +3153,14 @@ export class ProviderService {
     throw new Error(`Provider "${provider.id}" does not support image generation.`);
   }
 
-  async recoverVideo(order: Parameters<typeof recoverOpenDesignVideo>[0], update: Parameters<typeof recoverOpenDesignVideo>[2]) {
+  async recoverVideo(order: VideoOrder, update: VideoOrderUpdate, signal?: AbortSignal) {
+    if (order.compatible) {
+      const providers = await this.loadInternalProviders(true);
+      const provider = providers.find(p => p.id === order.compatible?.providerId);
+      if (provider?.credentialError === 'KEYCHAIN_UNAVAILABLE') throw new KeychainUnavailableError();
+      checkSavedKey(providers, order.compatible.providerId);
+      return recoverCompatibleVideo(order, provider, this.compatibleVideoTasks, update, signal);
+    }
     return recoverOpenDesignVideo(order, await this.getOpenDesignScopeOptions(), update);
   }
 
@@ -3177,6 +3178,7 @@ export class ProviderService {
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     checkProviderSupport(provider, 'video', model.id);
+    checkCompatibleLimits(model, req);
     const videoMode = normalizeVideoMode(req.mode, model.id);
     if (req.audio && videoMode === 'lipsync') assertLipsyncAudioSupport(model, provider);
     const referenceOnly = videoMode === 'reference-to-video';
@@ -3192,25 +3194,16 @@ export class ProviderService {
 
     if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
     if (req.lastImage) await validateProviderMediaInput(req.lastImage, 'image', { signal: req.signal });
-    if (req.referenceImages?.length) {
-      for (const ref of req.referenceImages) {
-        await validateProviderMediaInput(ref, 'image', { signal: req.signal });
-      }
-    }
+    for (const ref of req.referenceImages ?? []) await validateProviderMediaInput(ref, 'image', { signal: req.signal });
     if (req.video) await validateProviderMediaInput(req.video, 'video', { signal: req.signal });
     if (req.audio) await validateProviderMediaInput(req.audio, 'audio', { signal: req.signal });
 
     if (provider.kind === 'openai-compatible' && provider.baseUrl) {
-      if (!provider.apiKey?.trim()) throw new MissingProviderCredentialsError('Volcengine Ark API key is missing.');
-      await req.onQueueState?.({ status: 'running', reason: 'direct' });
-      const result = await generateArkVideo({ ...req, baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: model.id }, this.arkTasks);
-      return {
-        modelId: model.id,
-        providerId: provider.id,
-        predictionId: result.predictionId,
-        estimatedCostUsd: 0,
-        outputs: await saveOutputIfRequested(result.outputs, req.saveToPath),
-      };
+      const result = await generateCompatibleVideo({
+        ...req, providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: model.id, descriptor: model,
+      }, this.compatibleVideoTasks);
+      const outputs = await saveOutputIfRequested(result.outputs, req.saveToPath);
+      return { modelId: model.id, providerId: provider.id, predictionId: result.predictionId, estimatedCostUsd: 0, outputs };
     }
 
     if (provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official') {
@@ -3283,6 +3276,8 @@ export class ProviderService {
         resolution: req.resolution,
         aspectRatio: req.aspectRatio,
         generateAudio: req.generateAudio,
+        promptMode: req.promptMode,
+        draftId: req.draftId,
         idempotencyKey: req.idempotencyKey,
         queueTicket: req.queueTicket,
         queueMaxConcurrency: req.queueMaxConcurrency,
@@ -3306,6 +3301,7 @@ export class ProviderService {
           count: outputs.length,
         }),
         outputs,
+        ...(res.draftId ? { draftId: res.draftId } : {}),
       };
     }
 
@@ -3470,27 +3466,21 @@ export class ProviderService {
     if (provider.kind === 'openai-compatible') {
       if (!provider.baseUrl) throw new Error(`Provider "${provider.id}" is missing baseUrl.`);
       const mode = canonicalizeAudioRequest(req.mode, req.audioTrackKind);
-      if (mode && mode !== 'text-to-speech') throw new ModelUnavailableError(model.id, `TTS cannot generate ${mode}.`);
+      if (mode === 'text-to-sfx' || model.compatible?.protocol === 'elevenlabs-sfx') {
+        const effect = await generateCompatibleSfx(provider.baseUrl, provider.apiKey, model, req);
+        const outputs = await saveOutputIfRequested([effect], req.saveToPath);
+        return { modelId: model.id, providerId: provider.id, estimatedCostUsd: 0, outputs };
+      }
+      if (!isSpeechRequest(req.mode, req.audioTrackKind)) throw new ModelUnavailableError(model.id, 'TTS requires a speech request.');
       const { voice, blocked } = speechVoiceState(model, { voiceId: req.voice });
       if (blocked) throw new ModelUnavailableError(model.id, `Invalid TTS voice for ${model.id}. 请选择该模型支持的音色。`);
       if (!req.prompt.trim()) throw new Error('Speech text is empty. 请先填写台词。');
-      await req.beforeDispatch?.();
       const speech = await generateCompatibleSpeech({
-        baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
-        model,
-        input: req.prompt,
-        voice,
-        signal: req.signal,
+        baseUrl: provider.baseUrl, apiKey: provider.apiKey, model,
+        input: req.prompt, voice, signal: req.signal, beforeDispatch: req.beforeDispatch,
       });
       const outputs = await saveOutputIfRequested([speech], req.saveToPath);
-      return {
-        modelId: model.id,
-        voiceId: voice,
-        providerId: provider.id,
-        estimatedCostUsd: 0,
-        outputs,
-      };
+      return { modelId: model.id, voiceId: voice, providerId: provider.id, estimatedCostUsd: 0, outputs };
     }
 
     if (provider.kind === 'fal') {
@@ -3640,7 +3630,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       };
       const checked = new Set<string>();
       const imageBindings = new Map<string, { model: ModelDescriptor; provider: ProviderConfig }>();
-      const imageProviders = providers.filter(provider => provider.kind === 'openai-compatible' && provider.enabled);
+      const compatibleProviders = providers.filter(provider => provider.kind === 'openai-compatible' && provider.enabled);
       for (const { id, type, data } of nodes) {
         const modality = modalityForNodeType(type);
         if (!modality) continue;
@@ -3664,6 +3654,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         }
         if (type === 'video' && context.mode === 'lipsync' && context.hasAudioInput) {
           const binding = await service.resolveModel(rawModel || undefined, type, data.providerId, signal, context);
+          if (context.videoInputs) checkCompatibleLimits(binding.model, context.videoInputs);
           assertLipsyncAudioSupport(binding.model, binding.provider);
           continue;
         }
@@ -3701,30 +3692,34 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         };
         // Resolve every image with direct inputs before any upstream dispatch, including
         // AtlasCloud BYOK and bare media catalog IDs. Compatible routes also check sizes.
-        const checkCompatibleImage = imageProviders.length && !rawModel.startsWith('opendesign:') &&
+        const checkCompatible = compatibleProviders.length && !rawModel.startsWith('opendesign:') &&
           (!data.providerId || (data.providerId === 'atlascloud' && !atlasHasKey) ||
-            imageProviders.some(provider => provider.id === data.providerId));
-        if (type === 'image' && (context.hasReferenceImages || context.consistencyImagePaths?.length || checkCompatibleImage)) {
+            compatibleProviders.some(provider => provider.id === data.providerId));
+        if (type === 'image' && (context.hasReferenceImages || context.consistencyImagePaths?.length || checkCompatible)) {
           const key = JSON.stringify([data.providerId, rawModel, context.mode, context.hasReferenceImages, context.requireProvider]);
           const binding = imageBindings.get(key) ?? await resolveBinding();
           imageBindings.set(key, binding);
           if (binding.provider.kind === 'openai-compatible') {
             const paths = withConsistencyImages(binding.model, binding.provider, context.imagePaths, context.consistencyImagePaths);
             if (context.missingImageInput) throw new ModelUnavailableError(binding.model.id, 'Missing source image. 请检查原图文件或先生成上游图片。');
-            const { error } = compatibleImageSpec(binding.provider.id, binding.provider.baseUrl ?? '', binding.model,
+            checkCompatibleLimits(binding.model, { referenceImages: paths });
+            const { error, edit } = compatibleImageSpec(binding.provider.id, binding.provider.baseUrl ?? '', binding.model,
               { ...data, aspectRatio: context.aspectRatio ?? data.aspectRatio }, paths?.length);
             if (error) throw new ModelUnavailableError(binding.model.id, error);
-            for (const path of paths ?? []) {
-              if (!path.startsWith('__planned_image__:')) await arkImageInput(path, true);
-            }
+            const existing = paths?.filter(path => !path.startsWith('__planned_image__:')) ?? [];
+            if (edit) await editInputs(existing, edit === 'json', signal);
+            else for (const path of existing) await arkImageInput(path, true);
           }
           continue;
         }
-        if (type === 'video' && rawModel && modeLower !== 'upscale' &&
-            (data.durationSec !== undefined || data.resolution)) {
-          const { model, provider } = await service.resolveModel(rawModel, type, data.providerId, signal, context);
+        const checkVideoSpecs = rawModel && modeLower !== 'upscale' && (data.durationSec !== undefined || data.resolution);
+        const inputs = context.videoInputs;
+        if (type === 'video' && (checkVideoSpecs || (checkCompatible &&
+            (inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
+          const { model, provider } = await resolveBinding();
+          if (inputs) checkCompatibleLimits(model, inputs);
           // Account requests validate the confirmed settings against the final gateway payload.
-          if (provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official' && videoChoices(data, model).length) {
+          if (checkVideoSpecs && provider.kind !== 'opendesign-account' && provider.kind !== 'iiclaw-official' && videoChoices(data, model).length) {
             throw new ModelUnavailableError(model.id, '当前镜头的时长或分辨率不受支持，请先选择兼容规格。 Choose a supported duration and resolution.');
           }
           continue;
@@ -3893,6 +3888,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
     },
     async generateVideo(input: {
       beforeDispatch?: BeforeVideoDispatch;
+      useModelResolution?: boolean;
       onDispatchRejected?: () => void;
       onTerminalError?: (error: unknown) => void;
       onQueueState?: (state: VideoQueueStateEvent) => Promise<void> | void;
@@ -3908,6 +3904,8 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       durationSec?: number;
       frames?: number;
       generateAudio?: boolean;
+      promptMode?: string;
+      draftId?: string;
       firstFramePath?: string;
       lastFramePath?: string;
       referenceImagePaths?: string[];
@@ -3927,6 +3925,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       let vidDirectProgress = false;
       const vidStartedAt = Date.now();
       const res = await service.generateVideo({
+        useModelResolution: input.useModelResolution,
         beforeDispatch: input.beforeDispatch,
         onDispatchRejected: input.onDispatchRejected,
         onTerminalError: input.onTerminalError,
@@ -3963,6 +3962,8 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         resolution: input.resolution,
         aspectRatio: input.aspectRatio,
         generateAudio: input.generateAudio,
+        promptMode: input.promptMode,
+        draftId: input.draftId,
         extraParams: {
           ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
           ...(input.seed !== undefined ? { seed: input.seed } : {}),
@@ -3983,6 +3984,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         model: res.modelId,
         providerId: res.providerId,
         costUsd: res.estimatedCostUsd,
+        ...(res.draftId ? { draftId: res.draftId } : {}),
       };
     },
 

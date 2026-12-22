@@ -1,0 +1,21 @@
+name: Desktop preview label
+run-name: >-
+  ${{ format('{0} #{1}', github.event.label.name, github.event.number) }}
+
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+
+# This workflow runs in the PR context. No checkout, credentials or artifacts.
+# The default-branch receiver verifies the signal against GitHub before building.
+permissions: {}
+jobs:
+  signal:
+    if: >-
+      github.repository_id == '1496612577' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["preview:mac","preview:win","preview:all"]'), github.event.label.name)
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'Preview label received'

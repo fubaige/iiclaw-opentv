@@ -978,7 +978,7 @@ export function HomeView() {
                   void handleComposerLaunch();
                 }
               }}
-              data-testid="home-composer-input"
+              data-testid="home-composer-input" data-draft-ready={Boolean(storageKey)}
             />
             <div className="otv-composer-controls">
               <div

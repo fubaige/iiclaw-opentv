@@ -42,7 +42,7 @@ export function videoChoices(data: CanvasNode['data'], model?: ModelDescriptor):
   if (!caps || data.mode === 'upscale') return [];
   const { durationSec, resolution } = data;
   const durations = caps.durations?.length ? getAllowedDurations(model) : [];
-  const resolutions = caps.resolutions?.length ? getAllowedResolutions('video', model) : [];
+  const resolutions = caps.resolutions?.length ? getAllowedResolutions('video', model, data.aspectRatio) : [];
   const badTime = durationSec !== undefined && durations.length > 0 && !durations.includes(durationSec);
   const badSize = resolution && resolutions.length && !resolutions.some(r => r.toLowerCase() === resolution.toLowerCase());
   if (!badTime && !badSize) return [];

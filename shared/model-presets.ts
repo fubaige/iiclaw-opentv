@@ -2,7 +2,6 @@ import { atlasUpscalerId } from './atlas-upscaler.ts';
 import { isOfficialVideoUpscalerId, officialVideoUpscalerFallback } from './official-upscaler.ts';
 import { pointsToUsd, quoteModelPoints } from './points-pricing.ts';
 import type { CanvasNodeData, CostTier, ModelDescriptor, ModelModality, NodeType } from './types.ts';
-
 export const CURATED_MODELS: ModelDescriptor[] = [
   // ======================== TEXT / DIRECTOR / CODING ========================
   {
@@ -120,7 +119,6 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     supportedModes: ['chat', 'director'],
     aliases: ['mimo-v2.6-pro'],
   },
-
   // ======================== IMAGE GENERATION ========================
   {
     id: 'google/nano-banana-3/text-to-image',
@@ -297,7 +295,6 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     defaultParams: { aspect_ratio: '9:16' },
     aliases: ['qwen-image-3.0'],
   },
-
   // ======================== VIDEO GENERATION ========================
   {
     id: 'minimax/h3-developer/image-to-video',
@@ -313,7 +310,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.015/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     aliases: ['h3-dev', 'h3-developer'],
     featured: true,
   },
@@ -331,7 +328,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.015/s',
     supportedModes: ['text-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     aliases: ['h3-developer-t2v'],
   },
   {
@@ -348,7 +345,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.024/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     aliases: ['h3-highspeed', 'h3-max-turbo'],
     featured: true,
   },
@@ -366,7 +363,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.038/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     aliases: ['h3'],
     featured: true,
   },
@@ -384,7 +381,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.044/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     aliases: ['h3-fast'],
   },
   {
@@ -401,7 +398,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.048/s',
     supportedModes: ['image-to-video', 'first-last-frame'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     supportsFirstLastFrame: true,
     aliases: ['h3-max'],
   },
@@ -419,7 +416,8 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.045/s',
     supportedModes: ['image-to-video', 'first-last-frame'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
+    capabilities: { durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], defaultDuration: 5 },
     supportsAudioOutput: true,
     supportsFirstLastFrame: true,
     aliases: ['happywan'],
@@ -439,7 +437,8 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.045/s',
     supportedModes: ['text-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
+    capabilities: { durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], defaultDuration: 5 },
     aliases: ['happywan-t2v'],
   },
   {
@@ -456,7 +455,8 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.045/s',
     supportedModes: ['reference-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
+    capabilities: { durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], defaultDuration: 5 },
     supportsReferenceImages: true,
     aliases: ['happywan-ref'],
   },
@@ -474,7 +474,8 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.065/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
+    capabilities: { durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], defaultDuration: 5 },
     aliases: ['happywan-prime'],
   },
   {
@@ -491,7 +492,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.080/s',
     supportedModes: ['image-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p' },
     aliases: ['magi2', 'magi-2'],
     featured: true,
   },
@@ -509,7 +510,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.080/s',
     supportedModes: ['text-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p' },
     aliases: ['magi2-t2v'],
   },
   {
@@ -526,7 +527,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.080/s',
     supportedModes: ['reference-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '1080p' },
     supportsReferenceImages: true,
     aliases: ['magi2-ref'],
   },
@@ -604,7 +605,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
       durations: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
       defaultDuration: 5,
     },
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     supportsReferenceImages: true,
     supportsFirstLastFrame: true,
     supportsAudioOutput: true,
@@ -630,7 +631,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
       durations: Array.from({ length: 27 }, (_, i) => i + 4),
       defaultDuration: 5,
     },
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p', generate_audio: true },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p', generate_audio: true },
     supportsAudioOutput: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
@@ -656,7 +657,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
       durations: Array.from({ length: 27 }, (_, i) => i + 4),
       defaultDuration: 5,
     },
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p', generate_audio: true },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p', generate_audio: true },
     supportsAudioOutput: true,
     supportsFirstLastFrame: true,
     supportsReferenceImages: true,
@@ -750,6 +751,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceLabel: '$0.045/s',
     supportedModes: ['video-extend'],
     defaultParams: { duration: 5 },
+    capabilities: { durations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45], defaultDuration: 5 },
     aliases: ['extend', 'video-extend', 'happywan-extend'],
     featured: true,
   },
@@ -784,7 +786,7 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceUnit: 'second',
     priceLabel: '$0.044/s',
     supportedModes: ['reference-to-video'],
-    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '720p' },
+    defaultParams: { duration: 5, aspect_ratio: '9:16', resolution: '480p' },
     supportsReferenceImages: true,
     aliases: ['ref2v', 'h3-ref2v'],
     featured: true,
@@ -804,11 +806,11 @@ export const CURATED_MODELS: ModelDescriptor[] = [
     priceLabel: '$0.170/次',
     supportedModes: ['first-last-frame', 'image-to-video'],
     defaultParams: { duration: 5, aspect_ratio: '9:16' },
+    capabilities: { resolutions: ['720p', '1080p'], defaultResolution: '720p' },
     supportsFirstLastFrame: true,
     aliases: ['first-last', 'flux3-first-last'],
     featured: true,
   },
-
   // ======================== AUDIO / TTS / MUSIC / SFX ========================
   {
     id: 'google/gemini-2.5-flash-tts',
@@ -979,7 +981,6 @@ export const MODEL_ALIASES: Record<string, string> = /* @__PURE__ */ (() => {
   }
   return map;
 })();
-
 // Approximate pricing reference mapping for OpenDesign AMR / Link model IDs.
 const OPENDESIGN_COST_MODEL_MAP: Record<string, string> = {
   'doubao-seedance-2-5-260628': 'bytedance/seedance-2.5/image-to-video',
@@ -990,7 +991,6 @@ const OPENDESIGN_COST_MODEL_MAP: Record<string, string> = {
   'seedream-5.5': 'bytedance/seedream-v5.0-flash/text-to-image',
   'gpt-image-2': 'openai/gpt-image-2.6-flare/text-to-image',
 };
-
 export function resolveModelAlias(idOrAlias: string): string {
   const trimmed = idOrAlias.trim();
   if (!trimmed) return trimmed;
@@ -1029,7 +1029,7 @@ export function validUpscaleSpec(model: ModelDescriptor, resolution: unknown, ou
     return resolution === undefined && (model.capabilities?.outscales ?? []).some(scale => scale === (outscale ?? 2));
   }
   if (isOfficialVideoUpscalerId(model.id)) {
-    const target = String(resolution ?? '1080p').trim().toLowerCase();
+    const target = String(resolution ?? '720p').trim().toLowerCase();
     return (model.capabilities?.resolutions ?? []).some(
       (value) => value.toLowerCase() === target,
     ) && ['720p', '1080p', '2k', '4k'].includes(target);

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isAccountProviderId } from '../../shared/account-provider.ts';
 import { MissingProviderCredentialsError } from '../providers/errors.ts';
 import { quoteModelGenerationCostUsd } from '../../shared/model-presets.ts';
 import { quoteModelPoints } from '../../shared/points-pricing.ts';
@@ -18,7 +19,7 @@ function spec({ id, type, data }: CanvasNode, providers: RequiredProviders) {
   return {
     id, type, provider, model: data.model, mode: data.mode,
     durationSec: data.durationSec ?? (type === 'video' ? 5 : undefined),
-    resolution: data.resolution ?? (type === 'video' ? '720p' : undefined),
+    resolution: data.resolution ?? (type === 'video' ? '480p' : undefined),
     aspectRatio: data.aspectRatio, audio: data.generateAudio ?? false, outscale: data.outscale,
     width: data.width, height: data.height, fps: data.fps, count: data.count ?? 1,
   };
@@ -33,9 +34,10 @@ export function chargeSnapshot(
     (!Array.isArray(ids) || !ids.length || ids.includes(node.id)))
     .map(node => spec(applyNodeOverrides(node, tool === 'opentv_run_node'
       ? args.overrides as Record<string, unknown> | undefined : undefined), providers));
-  // A BYOK-only approval must never authorize a fallback to OpenDesign.
+  // A BYOK-only approval must never authorize a fallback to the official account.
+  // Both account provider IDs (site gateway and legacy OpenDesign) share this namespace.
   const usesAccount = !nodes.length || nodes.some(node =>
-    node.type !== 'editor' && (!node.provider || node.provider === 'opendesign-account' || node.provider === 'opendesign'));
+    node.type !== 'editor' && (!node.provider || node.provider === 'opendesign' || isAccountProviderId(node.provider)));
   return { tool, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
 }
 
@@ -63,8 +65,13 @@ export const activeCharge = new AsyncLocalStorage<ChargeSnapshot>();
 
 export function checkChargeAccount(account: AccountStatus | undefined, workspaceId: string | undefined) {
   const approved = activeCharge.getStore();
-  if (approved && (!account?.signedIn || approved.scope !== chargeScope(account) ||
-      account.activeWorkspace?.workspaceId !== workspaceId)) {
+  if (!approved) return;
+  // A null scope is a BYOK-only approval. Account media calls must not fall back to it.
+  if (approved.scope === null) {
+    throw new MissingProviderCredentialsError('This approval was for a different provider. 本轮授权的模型渠道不一致，请重新确认。');
+  }
+  if (!account?.signedIn || approved.scope !== chargeScope(account) ||
+      account.activeWorkspace?.workspaceId !== workspaceId) {
     throw new MissingProviderCredentialsError('Billing workspace changed or unavailable. Confirm again. 扣费工作区已变更或不可用，请重新确认。');
   }
 }

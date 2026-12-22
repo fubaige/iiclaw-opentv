@@ -817,7 +817,7 @@ export async function createServer(
       let blockedNodes: ImportedBlockedNode[] | undefined;
       try {
         const graphModels = await loadGraphModels(providers, result.canvas.nodes.map((n) => n.data));
-        const report = graphModels?.report(result.canvas.nodes);
+        const report = graphModels?.report(result.canvas.nodes, result.canvas);
         if (report?.blockedNodes?.length) {
           blockedNodes = report.blockedNodes;
         }

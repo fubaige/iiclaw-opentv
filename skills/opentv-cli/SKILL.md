@@ -18,9 +18,9 @@ command -v opentv || ls -l ~/.opentv/bin/opentv
 ```
 
 - **If `opentv` is NOT installed yet**, stop and guide the user to install the latest OpenTV Desktop client for their OS:
-  - **macOS (Apple Silicon / M1–M4)**: https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-mac-arm64.dmg
-  - **macOS (Intel)**: https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-mac-x64.dmg
-  - **Windows (x64)**: https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-win-x64-setup.exe
+  - **macOS (Apple Silicon / M1–M4)**: https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--arm64.dmg
+  - **macOS (Intel)**: https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--x64.dmg
+  - **Windows (x64)**: https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--x64-setup.exe
   - **Linux / All versions & release notes**: https://github.com/nexu-io/opentv/releases/latest
 - After downloading and installing:
   1. Open **OpenTV** once (on macOS, drag it into `/Applications` first so it does not run from App Translocation).

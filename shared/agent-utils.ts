@@ -11,17 +11,16 @@ import type {
 } from './agent-types.ts';
 import type { AgentMessage, LocalAgentInfo } from './types.ts';
 import { mediaLimitMessage } from './media-limit.ts';
+import { isOpenDesignVideoDownloadError, videoDownloadAuthExpiredMessage, videoDownloadFailureMessage } from './video-download-error.ts';
 export {
   isSessionSnapshotStale,
   resolveLegacyCanvasId,
   sessionBelongsToCanvas,
   summarizeAgentSession,
 } from './agent-session-utils.ts';
-
 export const DEFAULT_CHOICE_CARD_ACTION_LABEL = 'Start with defaults';
 export const MAX_CHOICE_CARD_GROUPS = 3;
 export const MAX_CHOICE_CARD_OPTIONS_PER_GROUP = 6;
-
 const BINARY_FILE_RE =
   /\.(?:png|jpe?g|webp|gif|avif|ico|bmp|ktx2|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|woff2?|ttf|otf|wasm|glb|bin|pdf|zip)$/i;
 
@@ -1437,10 +1436,11 @@ export function describeAgentApproval(
     technicalDetail,
   };
 }
-
 function humanizeRawAgentError(raw: string, isZh: boolean): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  if (isOpenDesignVideoDownloadError(trimmed)) return /\bHTTP\s*401\b|session[_\s]*expired|auth[_\s]*expired/i.test(trimmed)
+    ? videoDownloadAuthExpiredMessage(isZh) : videoDownloadFailureMessage(isZh);
   if (/\bvideo_concurrency_limit_exceeded\b/i.test(trimmed)) {
     return mediaLimitMessage('video_concurrency_limit_exceeded', isZh);
   }

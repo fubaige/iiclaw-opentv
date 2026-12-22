@@ -291,13 +291,14 @@ async function runSubprocess(
     const child = spawn(invocation.bin, invocation.args, {
       env: buildExternalAgentEnv(process.env, undefined, invocation.spawnOptions?.env),
       cwd: opts.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: [opts.stdinText === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
+    const stdoutChunks: Buffer[] = [], stderrChunks: Buffer[] = [];
     let settled = false;
+    let stdinError: Error | undefined;
+    let stopping = false;
 
     const finish = (err: Error | null, res?: ExecResult) => {
       if (settled) return;
@@ -310,8 +311,9 @@ async function runSubprocess(
       else resolve(res!);
     };
 
-    const onAbort = () => {
-      void stopChild(child);
+    const onAbort = async () => {
+      stopping = true;
+      await stopChild(child);
       finish(new Error('Sculta execution cancelled'));
     };
 
@@ -321,36 +323,45 @@ async function runSubprocess(
 
     const timeoutMs = opts.timeoutMs ?? 120_000;
     const timer = setTimeout(() => {
-      void stopChild(child);
-      finish(new Error(`Sculta timed out after ${Math.round(timeoutMs / 1000)}s`));
+      stopping = true;
+      void stopChild(child).then(() => finish(new Error(`Sculta timed out after ${Math.round(timeoutMs / 1000)}s`)));
     }, timeoutMs);
 
-    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
 
     child.on('error', (err) => {
       finish(new Error(`Failed to spawn Sculta (${command}): ${err.message}`));
     });
 
     child.on('close', (code) => {
+      if (stopping && !settled) return;
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (stdinError && code !== 0 && !stdout.trim() && !stderr.trim()) {
+        finish(Object.assign(new Error('Sculta failed to receive stdin.'), { code: 'process', cause: stdinError }));
+        return;
+      }
+      if (code === 0 && stdinError) {
+        finish(Object.assign(new Error('Sculta failed to receive stdin.'), { code: 'process', cause: stdinError }));
+        return;
+      }
       finish(null, {
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+        stdout,
+        stderr,
         exitCode: code ?? 1,
       });
     });
 
     // A pending write can fail even after cancellation or child exit.
-    child.stdin.on('error', () => {
-      if (settled) return;
-      finish(Object.assign(new Error('Sculta failed to receive stdin.'), { code: 'process' }));
-      void stopChild(child);
-    });
-
-    if (opts.stdinText !== undefined) {
+    if (opts.stdinText !== undefined && child.stdin) {
+      child.stdin.on('error', (err) => {
+        if (settled) return;
+        stdinError = err;
+      });
       child.stdin.write(opts.stdinText, 'utf8');
+      child.stdin.end();
     }
-    child.stdin.end();
   });
 }
 

@@ -117,7 +117,7 @@ export async function repairOnce(opts: RetakeOptions): Promise<CanvasNode[] | un
     try {
       result = await trace.run(() => providers.generateVideo({
         beforeDispatch: check, requiredProviderId: 'opendesign-account', providerId: 'opendesign-account',
-        prompt, model, durationSec: data.durationSec, resolution: data.resolution ?? '720p',
+        prompt, model, durationSec: data.durationSec, resolution: data.resolution ?? '480p',
         aspectRatio: data.aspectRatio ?? project.aspectRatio, generateAudio: true, negativePrompt: data.negativePrompt,
         mode: firstFramePath ? 'image-to-video' : 'text-to-video', nodeMode: data.mode, firstFramePath,
         referenceImagePaths: firstFramePath ? [firstFramePath] : [], signal, idempotencyKey: opts.key + ':retake:' + video.id,

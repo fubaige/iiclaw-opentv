@@ -1,0 +1,8 @@
+self-hosted-runner:
+  labels: [blacksmith-4vcpu-ubuntu-2404, blacksmith-6vcpu-macos-15, opentv-macos-arm64]
+
+# actionlint 1.7.12 predates GitHub's queue: max. Keep checks for all other keys.
+paths:
+  .github/workflows/{desktop-candidate,desktop-release,release-sync}.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'

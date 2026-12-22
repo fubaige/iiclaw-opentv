@@ -57,7 +57,8 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import { OFFICIAL_MATERIAL_PRESETS } from '@shared/material-presets';
 import { findImageScenario, type ImageScenarioPreset } from '@shared/image-scenarios';
-import { getModelPresentation } from '@shared/model-presentation';
+import { getModelPresentation, defaultVideoGenerateAudio } from '@shared/model-presentation';
+import { isKling45VideoModelId } from '@shared/video-model-modes';
 import {
   appendPresetPromptSnippet,
   clearNodeStylePresets,
@@ -88,6 +89,7 @@ import {
 } from '@shared/node-validation';
 import {
   canonicalizeVideoMode,
+  defaultVideoResolution,
   getAllowedAspectRatios,
   getAllowedDurations,
   getAllowedResolutions,
@@ -1147,12 +1149,20 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       if (data.durationSec !== undefined) delete patch.durationSec;
       if (data.resolution !== undefined) delete patch.resolution;
     }
+    // Native-audio video models start with audio on unless the user explicitly turned it off.
+    if (node.type === 'video' && model && data.generateAudio === undefined) {
+      const audioCap = getModelPresentation(model).audioCapability;
+      if (audioCap === 'toggle' || audioCap === 'always-on') patch.generateAudio = true;
+    }
     return patch;
   }
 
   useEffect(() => {
     if (openedForPreflight) return;
     if (node.type !== 'image' && node.type !== 'video') return;
+    // Never rewrite a node's parameters while a generation is in flight: a
+    // reconcile save would advance the canvas revision and abort the run.
+    if (node.data.status === 'running' || node.data.status === 'queued') return;
     if (!effectiveModel && (node.type === 'image' || modelId)) return;
     const patch = reconcileDockParams(node.data, effectiveModel);
     // Selecting a Director recording or its restyle node must preserve the cinema
@@ -1172,6 +1182,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     node.data.aspectRatio,
     node.data.resolution,
     node.data.durationSec,
+    node.data.status,
     effectiveModel,
     updateNode,
   ]);
@@ -1684,7 +1695,14 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     : undefined;
   const selectedMode = arkMode ?? node.data.mode;
   const displayedMode = modeOptions.find((mode) => mode.id === selectedMode) ?? modeOptions[0];
-  const followsFirstFrame = arkMode === 'image-to-video' || arkMode === 'first-last-frame';
+  const klingResolvedMode =
+    node.type === 'video' && effectiveModel && isKling45VideoModelId(effectiveModel.id)
+      ? resolveCanvasVideoMode(canvas, node)
+      : undefined;
+  const klingFrameMode =
+    klingResolvedMode === 'image-to-video' || klingResolvedMode === 'first-last-frame';
+  const followsFirstFrame =
+    arkMode === 'image-to-video' || arkMode === 'first-last-frame' || klingFrameMode;
   const followsSourceVideo = node.type === 'video' && effectiveModel?.capabilities?.supportsOmniReferenceExtend &&
     (canonicalizeVideoMode(selectedMode) === 'video-extend' || canonicalizeVideoMode(selectedMode) === 'video-to-video');
   const aspectLock = followsSourceVideo
@@ -1692,7 +1710,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     : followsFirstFrame
       ? { label: translations.workspace.matchFirstFrame, hint: translations.workspace.firstFrameRatioHint }
       : undefined;
-  const aspectLabel = aspectLock?.label ?? node.data.aspectRatio ?? '9:16';
+  const klingHideAspect = Boolean(klingFrameMode);
+  const aspectLabel = klingHideAspect
+    ? translations.workspace.matchFirstFrame
+    : aspectLock?.label ?? node.data.aspectRatio ?? '9:16';
   const assets = activeProjectId ? projectAssets[activeProjectId] ?? [] : [];
   const filteredRefAssets = useMemo(
     () =>
@@ -3629,6 +3650,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                         }
                       }
                       if (node.type === 'image' || node.type === 'video') {
+                        // Selecting a different native-audio video model turns audio generation on by default.
+                        if (node.type === 'video' && m.id !== node.data.model) {
+                          nextPatch.generateAudio = defaultVideoGenerateAudio(m);
+                        }
                         Object.assign(nextPatch, reconcileDockParams({ ...node.data, ...nextPatch }, m));
                       }
                       selectModel(m, nextPatch);
@@ -3715,7 +3740,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 }
                 data-testid="dock-params-btn"
               >
-                {node.type === 'image' || node.type === 'video' ? (
+                {node.type === 'image' || (node.type === 'video' && !klingHideAspect) ? (
                   <RatioGlyph ratio={String(aspectLabel)} size={12} />
                 ) : (
                   <RiEqualizerLine size={12} aria-hidden="true" />
@@ -3731,17 +3756,20 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                         ? `${voiceLabel} · ${audioTrackRoleLabel}`
                         : `${audioTrackRoleLabel}${node.data.durationSec ? ` · ${node.data.durationSec}s` : ''}`;
                     }
-                    const resText = (node.data.resolution ?? allowedResolutions[0] ?? (node.type === 'image' ? '2K' : '720p')).toUpperCase();
+                    const resText = (node.data.resolution ?? defaultVideoResolution(effectiveModel) ?? (node.type === 'image' ? '2K' : '480p')).toUpperCase();
                     const arText = aspectLabel === 'auto' ? (isZh ? '自适应' : 'Auto') : aspectLabel;
                     if (node.type === 'video') {
                       const durText = `${node.data.durationSec ?? allowedDurations[0] ?? 5}s`;
+                      if (klingHideAspect) {
+                        return `${resText} · ${durText} · ${isZh ? `${countVal}个` : `${countVal}×`}`;
+                      }
                       return `${arText} · ${resText} · ${durText} · ${isZh ? `${countVal}个` : `${countVal}×`}`;
                     }
                     return `${arText} · ${resText} · ${isZh ? `${countVal}张` : `${countVal}×`}`;
                   })()}
                 </span>
-                {node.type === 'video' && !upscaler && (
-                  effectiveModelPresentation?.audioCapability === 'always-on' ||
+                {node.type === 'video' && !upscaler && effectiveModelPresentation && effectiveModelPresentation.audioCapability !== 'unknown' && (
+                  effectiveModelPresentation.audioCapability === 'always-on' ||
                   (effectiveModelPresentation?.audioCapability !== 'unsupported' && node.data.generateAudio) ? (
                     <RiVolumeUpLine size={12} aria-hidden="true" className="otv-subtle" />
                   ) : (
@@ -3803,6 +3831,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                           onSelectTake={handleSelectTake}
                           allowedAspectRatios={allowedAspectRatios}
                           aspectLock={aspectLock}
+                          hideAspect={klingHideAspect}
                           allowedResolutions={allowedResolutions}
                           scaleOptions={scaleOptions}
                           invalidUpscale={Boolean(invalidUpscale)}
@@ -3810,6 +3839,21 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                           upscaler={upscaler}
                           takeSpecsContent={takeSpecsNode}
                           allowedDurations={allowedDurations}
+                          {...(isKling45VideoModelId(effectiveModel?.id)
+                            ? {
+                                onUpscaleDraft: () => {
+                                  const draftId = activeVisualTake(node.data)?.draftId;
+                                  if (!draftId) return;
+                                  const pid = useAppStore.getState().activeProjectId;
+                                  trackUiClick('canvas_run', 'run_node', {
+                                    option_value: 'video',
+                                    trigger: 'draft_upscale',
+                                    ...(pid ? { work_id: pid } : {}),
+                                  });
+                                  void runNode(node.id, { draftId, resolution: '1080p', generateAudio: false });
+                                },
+                              }
+                            : {})}
                           onUpdateNode={(patch) => updateNode(node.id, patch)}
                           onSelectAspectRatio={(nextAspect) => {
                             const reconciled = reconcileDockParams(

@@ -4,9 +4,10 @@ import {
   missingAccountRequirement,
   requiresSpecializedModel,
 } from '../../../../shared/account-models.ts';
+import { compatibleImageCount } from '../../../../shared/compatible-image-inputs.ts';
 import { compatibleImageSpec } from '../../../../shared/ark-image.ts';
 import {
-  compatibleMediaFallback,
+  compatibleMediaFallback, compatibleVideoResolution,
   isArkMediaModel,
   isArkProvider,
   KEY_REQUIRED_PRESETS,
@@ -18,6 +19,7 @@ import {
   openDesignModelSupportsRequest,
   pickPreferredOpenDesignModel,
   reconcileNodeParamsForModel,
+  defaultVideoResolution,
 } from '../../../../shared/model-capabilities.ts';
 import {
   isLocalCodingAgentIdSupportedForNodeText,
@@ -40,7 +42,7 @@ import type {
   ModelCatalogWarning,
   ModelDescriptor,
   ModelModality,
-  ProviderConfig,
+  ProviderConfig, StoryEntity,
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
 
@@ -75,6 +77,9 @@ export type NodeModelAvailability =
     };
 
 export interface EvaluateNodeModelAvailabilityInput {
+  canvas?: CanvasDocument;
+  plannedNodeIds?: ReadonlySet<string>;
+  entities?: readonly StoryEntity[];
   node: CanvasNode;
   nodeModality: ModelModality;
   modelId?: string;
@@ -544,21 +549,14 @@ export function evaluateNodeModelAvailability(
 ): NodeModelAvailability {
   const {
     node,
-    nodeModality,
-    modelId,
-    currentModel,
-    mappedOpenDesignModel,
-    models,
+    nodeModality, modelId, currentModel, mappedOpenDesignModel, models,
     textModels = [],
     selectedTextModelId,
     localAgents,
     providers,
     accountStatus,
     standalone = true,
-    modelsLoaded,
-    modelsStatus,
-    modelWarnings,
-    isZh,
+    modelsLoaded, modelsStatus, modelWarnings, isZh,
   } = input;
 
   const catalogState = resolveAccountCatalogState({
@@ -575,7 +573,8 @@ export function evaluateNodeModelAvailability(
   const channel = providers.find((item) => item.id === node.data.providerId);
   if (node.type === 'image' && currentModel?.providerKind === 'openai-compatible' && isModelAvailable(currentModel)) {
     const baseUrl = providers.find(item => item.id === currentModel.providerId)?.baseUrl ?? '';
-    const { error } = compatibleImageSpec(currentModel.providerId, baseUrl, currentModel, node.data);
+    const { error } = compatibleImageSpec(currentModel.providerId, baseUrl, currentModel, node.data,
+      compatibleImageCount(node, input.canvas, input.plannedNodeIds, currentModel.supportsReferenceImages ? input.entities : undefined));
     if (error) return { ready: false, catalogState, kind: 'model_disabled', reason: error };
   }
   if (node.type === 'audio' && isArkProvider(node.data.providerId ?? '', channel?.baseUrl ?? '')) {
@@ -978,7 +977,7 @@ export function videoSettingChanges(nodes: CanvasNode[], specs: ExpectedVideoSpe
     const next = specs[id];
     if (!next) continue;
     const duration = data.durationSec ?? 5;
-    const resolution = data.resolution ?? '720p';
+    const resolution = data.resolution ?? '480p';
     if (duration === next.durationSec && resolution.toLowerCase() === next.resolution.toLowerCase()) continue;
     changes.push(`${data.label || data.title || id} · ${duration}s ${resolution} → ${next.durationSec}s ${next.resolution}`);
   }
@@ -997,6 +996,7 @@ export function confirmVideoSettings(nodes: CanvasNode[], specs: ExpectedVideoSp
 export function evaluateCanvasNodeAvailability(params: {
   canvas?: CanvasDocument;
   plannedNodeIds?: ReadonlySet<string>;
+  entities?: readonly StoryEntity[];
   preferredVideoModelId?: string;
   forExecution?: boolean;
   node: CanvasNode;
@@ -1063,9 +1063,9 @@ export function evaluateCanvasNodeAvailability(params: {
         mode: resolveCanvasVideoMode(params.canvas, node, hasImage),
       });
     }
-    // Match the executor defaults before checking the account catalog.
     const durationSec = node.data.durationSec ?? 5;
-    const resolution = node.data.resolution ?? '720p';
+    const pinned = providers.find(p => p.id === node.data.providerId);
+    const resolution = node.data.resolution ?? compatibleVideoResolution(currentModel, pinned, modelId) ?? defaultVideoResolution(model ?? currentModel);
     // A configured BYOK route can share an alias with an account model.
     const patch = model?.providerKind === 'opendesign-account' &&
       !providerSatisfiesNodeWithoutAccount(node, modelId, currentModel, providers)

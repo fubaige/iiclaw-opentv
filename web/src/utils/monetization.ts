@@ -1,8 +1,50 @@
 import type { CanvasNodeData, ProjectMetadata, ProviderConfig } from '../../../shared/types.ts';
+import {
+  isOpenDesignVideoDownloadAuthExpiredMessage,
+  isOpenDesignVideoDownloadError,
+} from '../../../shared/video-download-error.ts';
 
 export type NodeMonetizationErrorCode = NonNullable<CanvasNodeData['errorCode']>;
 
+export function nodeErrorHookId(
+  errorCode: CanvasNodeData['errorCode'],
+  isVideoDownloadFailure: boolean,
+): 'node_402_topup' | 'node_403_upgrade' | 'session_expired_401' | null {
+  if (errorCode === 'insufficient_balance' && !isVideoDownloadFailure) return 'node_402_topup';
+  if (errorCode === 'tier_limit_exceeded' && !isVideoDownloadFailure) return 'node_403_upgrade';
+  if (errorCode === 'auth_expired') return 'session_expired_401';
+  return null;
+}
+
+function nestedErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  if (!error || typeof error !== 'object') return '';
+  const record = error as { message?: unknown; body?: unknown };
+  if (typeof record.message === 'string') return record.message;
+  return nestedErrorMessage(record.body);
+}
+
+function nestedStatus(error: unknown, expected: number): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { status?: unknown; body?: unknown };
+  return record.status === expected || nestedStatus(record.body, expected);
+}
+
+function nestedAuthExpired(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { authExpired?: unknown; body?: unknown };
+  return record.authExpired === true || nestedAuthExpired(record.body);
+}
+
 export function classifyNodeError(error: unknown): NodeMonetizationErrorCode | undefined {
+  const message = nestedErrorMessage(error);
+  if (isOpenDesignVideoDownloadError(error)) {
+    if (isOpenDesignVideoDownloadAuthExpiredMessage(message) || nestedStatus(error, 401) || nestedAuthExpired(error)) {
+      return 'auth_expired';
+    }
+    return undefined;
+  }
   if (error && typeof error === 'object') {
     const status = (error as { status?: unknown }).status;
     if (status === 429) {
@@ -22,7 +64,6 @@ export function classifyNodeError(error: unknown): NodeMonetizationErrorCode | u
     if (status === 401) return 'auth_expired';
   }
 
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (!message) return undefined;
 
   if (/\bHTTP\s*5\d\d\b|service\s*unavailable/i.test(message)) return undefined;

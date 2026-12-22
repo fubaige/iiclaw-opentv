@@ -156,10 +156,20 @@ export async function resolveOpenTvSession(force = false): Promise<OpenTvSession
   return sessionCache;
 }
 
-function updateAccountScope(userId: string | undefined, token: string): string {
-  const next = userId && accountScope ? accountScope : randomUUID();
-  accountScope = next;
-  return next;
+function updateAccountScope(_userId: string | undefined, _token: string): string {
+  // Keep one scope until login/logout resets it. Media charge checks compare
+  // this value against the snapshot taken when the tool was approved.
+  accountScope ??= randomUUID();
+  return accountScope;
+}
+
+/**
+ * The account scope used by charge approvals. getOpenTvAccountStatus() assigns
+ * this module-level scope; media calls must read the same value instead of a
+ * stale copy stored on the session object.
+ */
+export function currentAccountScope(session: OpenTvSession): string {
+  return updateAccountScope(session.userId, session.token);
 }
 
 export function openTvRequestHeaders(token: string, workspaceId?: string): Record<string, string> {

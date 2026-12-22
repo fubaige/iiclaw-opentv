@@ -55,6 +55,9 @@ for (const site of sites) {
   const syncArgs = ['--experimental-strip-types', 'scripts/branding-sync.mjs', '--site-url', site.siteUrl, '--slug', slug];
   if (site.appId) syncArgs.push('--app-id', site.appId);
   if (site.scheme) syncArgs.push('--scheme', site.scheme);
+  if (site.artifactPrefix) syncArgs.push('--artifact-prefix', site.artifactPrefix);
+  if (site.winExecutableName) syncArgs.push('--win-executable', site.winExecutableName);
+  if (site.shortcutName) syncArgs.push('--shortcut-name', site.shortcutName);
   run(process.execPath, syncArgs);
   if (!skipWeb) run('npm', ['run', 'build']);
   if (!skipDesktop) {
@@ -62,7 +65,7 @@ for (const site of sites) {
     const { applyBrandPackagingEnv } = await import(pathToFileURL(path.join(ROOT, 'desktop', 'scripts', 'update-channel.mjs')).href);
     const env = applyBrandPackagingEnv({ ...process.env, OPENTV_UPDATE_CHANNEL: site.updateChannel || process.env.OPENTV_UPDATE_CHANNEL || 'stable' });
     run('npm', ['--prefix', 'desktop', 'run', 'build'], ROOT, env);
-    if (site.package === true) run(process.execPath, [path.join(ROOT, 'desktop', 'scripts', 'pack.mjs'), '--publish', 'never'], path.join(ROOT, 'desktop'), env);
+    if (site.package === true) run(process.execPath, [path.join(ROOT, 'desktop', 'node_modules', 'electron-builder', 'cli.js'), '--publish', 'never'], path.join(ROOT, 'desktop'), env);
   }
   console.log(`[release-brands] ${slug} done`);
 }

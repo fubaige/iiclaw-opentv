@@ -128,6 +128,17 @@ export class TurnGuard {
     return true;
   }
 
+  // An explicit expectedRevision read back by the agent (e.g. opentv_get_canvas)
+  // is authoritative for the tool it guards: adopt that revision as the new
+  // baseline once it matches the stored canvas, so a later attach/run against
+  // the freshly read revision is not rejected for a stale turn baseline.
+  recordExplicitRevision(canvas: CanvasDocument): boolean {
+    const b = this.binding;
+    if (!canvas.revision) return false;
+    this.recordCommit(canvas.revision, canvas);
+    return b.revision === canvas.revision;
+  }
+
   hasPendingWrite() {
     return !!this.writing;
   }
@@ -298,11 +309,24 @@ export class TurnGuard {
     if (this.writing) throw new Error('A write is in progress. Check its result before continuing.');
     this.writing = { kind: 'tool', done: Promise.withResolvers<void>() };
     try {
-      const canvas = await store.getCanvas(b.projectId, b.canvasId);
+      let canvas = await store.getCanvas(b.projectId, b.canvasId);
+      // An explicit expectedRevision from a fresh read (e.g. after opentv_get_canvas)
+      // must be honored even when the turn's baseline advanced through an earlier tool
+      // like create_canvas_node. The client-visible revision is authoritative; only a
+      // stale explicit value is rejected, and the baseline is adopted once accepted.
+      const requestedRevision = typeof args.expectedRevision === 'string' && args.expectedRevision
+        ? args.expectedRevision : undefined;
+      if (requestedRevision && requestedRevision !== b.revision && requestedRevision !== canvas.revision) {
+        throw new CanvasRevisionConflictError(requestedRevision, canvas.revision ?? '');
+      }
       if (canvas.revision !== b.revision) {
-        if (!this.acceptTransientDrift(canvas)) {
+        if (this.acceptTransientDrift(canvas) ||
+            (requestedRevision === canvas.revision && this.recordExplicitRevision(canvas))) {
+          // baseline now reflects the canvas revision this tool is writing against
+        } else {
           throw new CanvasRevisionConflictError(b.revision, canvas.revision ?? '');
         }
+        canvas = await store.getCanvas(b.projectId, b.canvasId);
       } else if (!this.structuralRevision) {
         this.structuralRevision = computeStructuralCanvasRevision(canvas);
       }
@@ -316,13 +340,6 @@ export class TurnGuard {
       }
       if (name === 'batch_build_workflow' && args.replaceExisting && canvas.nodes.length && b.executionScope !== 'all') {
         throw new Error('Replacing a non-empty graph requires explicit whole-canvas permission.');
-      }
-      if (
-        args.expectedRevision !== undefined &&
-        args.expectedRevision !== b.revision &&
-        !this.transientRevisions.has(String(args.expectedRevision))
-      ) {
-        throw new CanvasRevisionConflictError(String(args.expectedRevision), b.revision);
       }
       const result = await run();
       const output = result as { canvasId?: string; canvasRevision?: string; name?: string; canvas?: CanvasDocument };

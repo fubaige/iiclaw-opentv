@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discord Community
+    url: https://discord.com/invite/M7NnHS9gNa
+    about: Ask questions, share short dramas & workflows, or discuss ideas with maintainers and other creators.
+  - name: Documentation & Setup Guide
+    url: https://github.com/nexu-io/opentv#readme
+    about: Installation, BYOK provider setup, local agents, and MCP configuration guides.

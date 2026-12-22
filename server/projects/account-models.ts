@@ -10,6 +10,7 @@ import {
 } from '../../shared/account-models.ts';
 import { isAccountProviderId } from '../../shared/account-provider.ts';
 import { isArkProvider, missingArkKey, requiresCompatibleKey } from '../../shared/compatible-provider.ts';
+import { compatibleImageCount } from '../../shared/compatible-image-inputs.ts';
 import { compatibleImageSpec } from '../../shared/ark-image.ts';
 import {
   canonicalizeAudioRequest,
@@ -24,6 +25,7 @@ import {
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
 import { CURATED_MODELS, findCuratedModel, resolveModelAlias } from '../../shared/model-presets.ts';
+import { defaultVideoGenerateAudioForId } from '../../shared/model-presentation.ts';
 import type { CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, ModelModality, NodeType, ProviderConfig } from '../../shared/types.ts';
 import { mediaRequest, missingMediaModel, type MediaRequest } from '../providers/media-model.ts';
 import type { ProviderService } from '../providers/store.ts';
@@ -195,7 +197,7 @@ export async function loadGraphModels(
     return changed;
   }
 
-  function report(nodes: CanvasNode[]) {
+  function report(nodes: CanvasNode[], canvas?: Pick<CanvasDocument, 'nodes' | 'edges'>) {
     const blockedNodes: BlockedNode[] = [];
     function checkVoice(nodeId: string, data: CanvasNodeData, model: ModelDescriptor) {
       if (model.modality !== 'audio' || !model.categories.includes('TEXT-TO-SPEECH')) return;
@@ -206,7 +208,8 @@ export async function loadGraphModels(
         });
       }
     }
-    for (const { id, type, data } of nodes) {
+    for (const node of nodes) {
+      const { id, type, data } = node;
       const request = (type === 'image' || type === 'video' || type === 'audio') && mediaRequest(providers, type, data.model, data.providerId);
       if (request) {
         const media = select(type, request);
@@ -246,7 +249,7 @@ export async function loadGraphModels(
           continue;
         } else if (type === 'image' && media.entry?.providerKind === 'openai-compatible') {
           const baseUrl = providers.find(provider => provider.id === media.providerId)?.baseUrl ?? '';
-          const { error } = compatibleImageSpec(media.entry.providerId, baseUrl, media.entry, data);
+          const { error } = compatibleImageSpec(media.entry.providerId, baseUrl, media.entry, data, compatibleImageCount(node, canvas));
           if (error) blockedNodes.push({ nodeId: id, label: data.label, modality: type, reason: error });
           continue;
         } else {
@@ -391,6 +394,11 @@ export async function bindNewNodeModel(
     if (binding.model !== undefined) dataPatch.model = binding.model;
     if (binding.providerId !== undefined) dataPatch.providerId = binding.providerId;
     if (binding.reconciledParams) Object.assign(dataPatch, binding.reconciledParams);
+  }
+  if (nodeType === 'video' && typeof dataPatch.generateAudio !== 'boolean') {
+    // New video nodes default to native audio on whenever the model can generate audio.
+    const defaultAudio = defaultVideoGenerateAudioForId(dataPatch.model);
+    if (defaultAudio !== undefined) dataPatch.generateAudio = defaultAudio;
   }
   if (nodeType === 'audio' && (binding.model || binding.providerId)) routing?.bind(nodeType, dataPatch, false);
   if (options.autoSelectVoice && nodeType === 'audio' &&

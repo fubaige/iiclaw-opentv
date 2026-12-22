@@ -4,6 +4,13 @@ import { DISPLAY_NAMES } from '../../../shared/brand.ts';
 import { contentPolicyCategory } from '../../../shared/content-policy.ts';
 import { outputPolicyNotice } from '../i18n/content-policy.ts';
 import type { Locale } from '../i18n/locale.ts';
+import {
+  isOpenDesignVideoDownloadAuthExpiredMessage,
+  isOpenDesignVideoDownloadError,
+  videoDownloadAdaptRecoveryMessage,
+  videoDownloadAuthExpiredMessage,
+  videoDownloadFailureMessage,
+} from '../../../shared/video-download-error.ts';
 
 // Defer the brand pattern so mounted builds can drop this module from the store entry.
 function archivePattern() {
@@ -40,6 +47,13 @@ export function extractRequiredCredits(message?: string | null): number | undefi
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+export function humanizeVideoDownloadErrorForAdaptation(raw: string): string | undefined {
+  if (!isOpenDesignVideoDownloadError(raw)) return undefined;
+  return isOpenDesignVideoDownloadAuthExpiredMessage(raw)
+    ? videoDownloadAuthExpiredMessage(true)
+    : videoDownloadAdaptRecoveryMessage(true);
+}
+
 function extractRawMessage(input: unknown): string {
   if (typeof input === 'string') return input.trim();
   if (input instanceof Error) return (input.message || '').trim();
@@ -48,6 +62,19 @@ function extractRawMessage(input: unknown): string {
     if (typeof msg === 'string') return msg.trim();
   }
   return '';
+}
+
+function hasHttpStatus(input: unknown, status: number): boolean {
+  if (!input || typeof input !== 'object') return false;
+  const record = input as { status?: unknown; body?: unknown };
+  if (record.status === status) return true;
+  return hasHttpStatus(record.body, status);
+}
+
+function hasAuthExpired(input: unknown): boolean {
+  if (!input || typeof input !== 'object') return false;
+  const record = input as { authExpired?: unknown; body?: unknown };
+  return record.authExpired === true || hasAuthExpired(record.body);
 }
 
 function detectByokProvider(raw: string): string | undefined {
@@ -183,6 +210,21 @@ export function formatUserError(
   if (weights) return weights;
   const context = opts?.context ?? 'general';
 
+  // A successful generation can still fail while retrieving the finished MP4.
+  // Keep this ahead of billing and transient HTTP branches, while preserving the
+  // normal sign-in message for an expired account during the download request.
+  if (isOpenDesignVideoDownloadError(input) || isOpenDesignVideoDownloadError(raw)) {
+    if (
+      opts?.errorCode === 'auth_expired' ||
+      hasHttpStatus(input, 401) ||
+      hasAuthExpired(input) ||
+      /\bHTTP\s*401\b|session[_\s]*expired|auth[_\s]*expired/i.test(raw)
+    ) {
+      return formatByErrorCode('auth_expired', raw, isZh);
+    }
+    return videoDownloadFailureMessage(locale);
+  }
+
   if (opts?.errorCode) {
     return formatByErrorCode(opts.errorCode, raw, isZh);
   }
@@ -222,6 +264,13 @@ export function formatUserError(
     return isZh
       ? '请先在「设置 → 模型服务」启用并配置可用的模型供应商'
       : 'Enable and configure a model provider in Settings → Model Providers first.';
+  }
+
+  // 0b. Generated media download failures (before generic HTTP 4xx/5xx rules)
+  if (/opendesign\s+video\s+download|Failed to download generated media|主系统.*下载失败|Media download stalled/i.test(raw)) {
+    return isZh
+      ? '生成结果下载失败，请稍后重试'
+      : 'Failed to download the generated result. Please try again.';
   }
 
   // 1. Billing / Credits / Quota (402)
@@ -387,12 +436,6 @@ export function formatUserError(
       ? '参考素材上传失败，请检查网络或素材格式后重试'
       : 'Reference upload failed. Check your network or file format and try again.';
   }
-  if (/opendesign\s+video\s+download/i.test(raw)) {
-    return isZh
-      ? '生成结果下载失败，请稍后重试'
-      : 'Failed to download the generated video. Please try again.';
-  }
-
   // 16. Compatible / Generic Endpoint Auth Errors
   if (/endpoint\s+returned\s+HTTP\s*(401|403)/i.test(raw)) {
     return isZh

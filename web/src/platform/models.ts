@@ -173,6 +173,41 @@ export function agentSelection(models: ModelDescriptor[], choice: string | undef
   };
 }
 
+export function modelProviderLabel(
+  model: Pick<ModelDescriptor, 'providerId' | 'providerKind'>,
+  providers?: ReadonlyArray<Pick<ProviderConfig, 'id' | 'name'>>,
+): string {
+  const providerId = model.providerId ?? '';
+  if (model.providerKind === 'opendesign-account' || providerId === 'iiclaw-official' || providerId === 'opendesign-account') {
+    return 'Official';
+  }
+  const configured = providers?.find((provider) => provider.id === providerId)?.name?.trim();
+  if (configured) return configured;
+  switch (model.providerKind) {
+    case 'atlascloud': return 'AtlasCloud';
+    case 'fal': return 'fal.ai';
+    case 'wavespeed': return 'WaveSpeedAI';
+    case 'local-video': return 'Local Video';
+    case 'local-agent': return 'Local Agent';
+    default:
+      break;
+  }
+  switch (providerId) {
+    case 'atlascloud': return 'AtlasCloud';
+    case 'fal': return 'fal.ai';
+    case 'wavespeed': return 'WaveSpeedAI';
+    case 'openrouter': return 'OpenRouter';
+    case 'new-api': return 'New API';
+    case 'openai': return 'OpenAI';
+    case 'gemini': return 'Gemini';
+    case 'deepseek': return 'DeepSeek';
+    case 'comfyui': return 'ComfyUI';
+    case 'local-minimax-h3': return 'Local MiniMax H3';
+    case 'openai-compatible': return 'OpenAI-Compatible';
+    default: return providerId || model.providerKind || '';
+  }
+}
+
 export function textModelOptions(models: ModelDescriptor[], surface: 'home' | 'agent') {
   const ids = new Set<string>();
   const names = new Set<string>();
@@ -184,7 +219,7 @@ export function textModelOptions(models: ModelDescriptor[], surface: 'home' | 'a
     names.add(m.displayName);
   }
   return models.map((m) => {
-    const detail = surface === 'home' ? m.priceLabel : m.providerKind === 'opendesign-account' ? 'OpenDesign' : '';
+    const detail = surface === 'home' ? m.priceLabel : modelProviderLabel(m);
     const provider = duplicates.has(m.id) || duplicates.has(m.displayName) ? ` (${m.providerId})` : '';
     return { value: modelKey(m), label: m.displayName + provider + (detail ? ` (${detail})` : '') };
   });

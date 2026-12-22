@@ -98,7 +98,7 @@
 
 **최신 안정 버전 다운로드**
 
-[macOS (Apple Silicon)](https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-mac-arm64.dmg) · [macOS (Intel)](https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-mac-x64.dmg) · [Windows (x64)](https://releases.open-design.ai/opentv/desktop/stable/latest/OpenTV-win-x64-setup.exe)
+[macOS (Apple Silicon)](https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--arm64.dmg) · [macOS (Intel)](https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--x64.dmg) · [Windows (x64)](https://releases.open-design.ai/opentv/desktop/stable/latest/Iiclaw--x64-setup.exe)
 
 [모든 버전, 릴리스 노트 및 대체 다운로드](https://github.com/nexu-io/opentv/releases)
 

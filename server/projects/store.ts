@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
+import { FailedVideoOrderReplayError } from '../providers/errors.ts';
 import { FileCache } from '../file-cache.ts';
 import { pipeline } from 'node:stream/promises';
 import { commitImportedAsset } from './import-cancellation.ts';
@@ -49,18 +50,10 @@ import type {
 } from '../../shared/types.ts';
 import { removeAssetThumbnails } from '../media/thumbnails.ts';
 import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
-import {
-  probeImageBufferDimensions,
-  probeImageFileDimensions,
-} from '../media/image-dimensions.ts';
+import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
 import { takeKey, takeUsage } from './analytics.ts';
 import { storedAssetIndex, storedCanvas } from './asset-paths.ts';
-import {
-  assetIndexDocument,
-  PROJECT_SCHEMA_VERSION,
-  ProjectSchemaError,
-  readProjectFile,
-} from './schema.ts';
+import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
 export { buildAssetUrl };
 
@@ -421,8 +414,11 @@ export function clientProject(project: ProjectMetadata) {
   if (!project.videoOrders) return project;
   return {
     ...project,
-    videoOrders: project.videoOrders.map(({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take }) =>
-      ({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take: { modelId: take?.modelId } })),
+    videoOrders: project.videoOrders.map(({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take, compatible }) => ({
+      id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy,
+      take: { modelId: take?.modelId },
+      compatible: compatible && { providerId: compatible.providerId, protocol: compatible.protocol },
+    })),
   };
 }
 
@@ -794,7 +790,10 @@ export class ProjectStore {
         const index = orders.findIndex(o => o.taskId === order.taskId && o.accountHash === order.accountHash
           && o.workspaceId === order.workspaceId);
         const previous = orders[index];
-        if (previous && previous.id !== order.id) throw new Error('Video order already recorded / 视频订单已记录');
+        if (previous && previous.id !== order.id) {
+          const Conflict = previous.compatible && previous.status === 'failed' ? FailedVideoOrderReplayError : Error;
+          throw new Conflict('Video order already recorded / 视频订单已记录');
+        }
         if (previous?.status === 'saved' || previous?.status === 'failed' || (previous?.status === 'succeeded' && order.status === 'pending')) return project;
         if (previous?.status === 'succeeded' || order.status !== 'succeeded') deltaUsd = 0;
         if (previous) orders[index] = { ...order, supersededBy: order.supersededBy ?? previous.supersededBy };

@@ -131,7 +131,7 @@ test('builder keeps the NSIS install identity and expands the renamed artifacts'
   assert.equal(packager.config.linux.maintainer, BRAND.maintainer);
   assert.ok(packager.config.fileAssociations.every(item => item.description === BRAND.displayName + ' Project'));
   assert.equal(packager.config.win.verifyUpdateCodeSignature, true);
-  assert.deepEqual(packager.config.win.signtoolOptions.publisherName, [win.appInfo.companyName]);
+  assert.deepEqual(packager.config.win.signtoolOptions.publisherName, ['智启心源']);
   assert.equal(win.appInfo.id, BRAND.internal.appId);
   assert.equal(win.appInfo.productFilename, BRAND.internal.winExecutableName);
   assert.equal(getWindowsInstallationDirName(win.appInfo, true), BRAND.internal.winExecutableName);

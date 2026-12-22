@@ -30,7 +30,7 @@ import { Tabs, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import { isModelAvailable } from '@shared/model-capabilities';
 import type { AspectRatio, ModelModality } from '@shared/types';
 import { api } from '../../api/client';
-import { defaultModelChoices, modelKey, pinnedKey } from '../../platform/models';
+import { defaultModelChoices, modelKey, modelProviderLabel, pinnedKey } from '../../platform/models';
 import { showAccountAction, showPricing, planLabel, useAppStore, type ThemeMode } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import {
@@ -1071,7 +1071,7 @@ export function SettingsCenter() {
                       }}
                       options={list.map((m) => {
                         const available = isModelAvailable(m);
-                        const source = m.providerKind === 'opendesign-account' ? 'OpenDesign' : m.providerId;
+                        const source = modelProviderLabel(m, providers);
                         const reason = m.disabledReason || m.unavailableReason;
                         const status = available ? '' : isZh ? ' · 不可用' : ' · Unavailable';
                         return {

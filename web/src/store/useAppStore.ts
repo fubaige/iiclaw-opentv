@@ -55,9 +55,12 @@ import {
 import { IICLAW_OFFICIAL_PROVIDER_ID, LEGACY_OPENDESIGN_ACCOUNT_VISIBLE } from '@shared/account-provider';
 import { initialModels } from '../platform/initialModels';
 import { DEFAULT_MODEL_BY_MODALITY } from '@shared/model-defaults';
+import { defaultVideoGenerateAudio } from '@shared/model-presentation';
 import { atlasUpscalerId } from '@shared/atlas-upscaler';
+import { OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION } from '@shared/official-upscaler';
 import { formatUserError as standaloneError } from '../utils/errorDisplay';
 import {
+  defaultVideoResolution,
   isModelAvailable,
   matchOpenDesignModel,
   modelMatchesMediaMode,
@@ -101,7 +104,7 @@ import type {
   WorkflowJob,
   WorkflowTemplate,
 } from '@shared/types';
-import { safeRechargeUrl, type LinkBilling } from '@shared/link-billing';
+import type { LinkBilling } from '@shared/link-billing';
 import { pricingPageAreas, type OpenPricingPage } from '../tracking/pricing';
 import { api, ApiError, JobCancelledError, observeJobs, type AgentTurnInput, type HealthResponse, type McpConfigResponse } from '../api/client';
 import { matchLanguage, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
@@ -122,10 +125,10 @@ import type { CanvasInputMode, CanvasScrollbarMode } from '../utils/canvasInput'
 import { isHostChromeMode } from '../utils/hostChrome';
 import { clearUploadPreviewUrl } from '../utils/uploadPreviewCache';
 import { sanitizeUserErrorMessage } from '@shared/media-limit';
+import { linkBilling, parseLinkBilling } from '../utils/linkBilling';
 import type { ProviderSetupPendingAction } from '../components/modals/ProviderSetupModal';
 import type { WorkflowErrors } from './runPreflight';
 import type { WorkflowActionContext } from './workflowActions';
-
 export type { ThemeMode };
 export type { HomeTab, ViewMode };
 export type SettingsSection =
@@ -141,7 +144,6 @@ export type SettingsSection =
   | 'appearance'
   | 'privacy'
   | 'about';
-
 export function normalizeSettingsSection(section?: string): SettingsSection {
   switch (section) {
     case 'account':
@@ -229,21 +231,7 @@ export interface ToastItem {
   billing?: LinkBilling;
 }
 
-function parseLinkBilling(raw: unknown): LinkBilling | undefined {
-  if (!raw || typeof raw !== 'object') return;
-  const billing = raw as Partial<LinkBilling>;
-  if (billing.code !== 'insufficient_balance' && billing.code !== 'tier_limit_exceeded') return;
-  return {
-    code: billing.code,
-    ...(typeof billing.resetAt === 'string' && billing.resetAt ? { resetAt: billing.resetAt } : {}),
-    rechargeUrl: safeRechargeUrl(billing.rechargeUrl),
-  };
-}
-
-export function linkBilling(error: unknown): LinkBilling | undefined {
-  if (!(error instanceof ApiError)) return;
-  return parseLinkBilling((error.body as { billing?: unknown } | undefined)?.billing);
-}
+export { linkBilling };
 
 export function showsBillingCard(state: AppState, projectId: string, sessionId: string): boolean {
   if (state.route !== 'workspace' || state.activeProjectId !== projectId || !state.activeCanvasId
@@ -688,7 +676,7 @@ function makeDefaultNodeData(
       ? {}
       : {
           aspectRatio,
-          resolution: nodeType === 'image' ? '1K' : '720p',
+          resolution: nodeType === 'image' ? '1K' : undefined,
         }),
   };
 
@@ -726,7 +714,8 @@ function makeDefaultNodeData(
     const preferred = userSettings.defaultModels?.video;
     if (mode === 'video-extend' && preferred?.startsWith('opendesign:') &&
       (state.modelsStatus !== 'ready' || state.modelWarnings.some(warning => warning.code === 'media_catalog_failed'))) {
-      return { ...base, model: preferred, providerId: 'iiclaw-official' };
+      const known = models.find((m) => m.id === preferred);
+      return { ...base, model: preferred, providerId: 'iiclaw-official', generateAudio: defaultVideoGenerateAudio(known) };
     }
     const picked = selectMediaModel(
       models, providers, accountStatus?.signedIn, 'video', preferred, mode,
@@ -734,7 +723,10 @@ function makeDefaultNodeData(
     const modelId = picked?.id || (keepAccountScoped ? undefined : DEFAULT_MODEL_BY_MODALITY.video);
     if (modelId) base.model = modelId;
     if (picked?.providerId) base.providerId = picked.providerId;
+    // Default new video nodes to native audio when the selected model supports it.
+    base.generateAudio = defaultVideoGenerateAudio(picked);
     Object.assign(base, reconcileNodeParamsForModel('video', base, picked));
+    base.resolution ??= defaultVideoResolution(picked);
   } else if (nodeType === 'audio') {
     const mode = requestedMode || 'text-to-speech';
     const picked = selectDefaultAudioModel(state, mode);
@@ -2682,7 +2674,7 @@ function createAppStore(
       },
     };
     if (atlasUpscalerId(nodeType, newNode.data) && opts?.data?.resolution === undefined) {
-      newNode.data.resolution = nodeType === 'video' ? '1080p' : undefined;
+      newNode.data.resolution = nodeType === 'video' ? OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION : undefined;
       if (nodeType === 'image') newNode.data.outscale ??= 2;
     }
     if (nodeType === 'audio') {
@@ -2794,7 +2786,7 @@ function createAppStore(
       if (upscaler && !previous && dataPatch.resolution === undefined) {
         dataPatch = existingNode.type === 'image'
           ? { ...dataPatch, resolution: undefined, outscale: dataPatch.outscale ?? 2 }
-          : { ...dataPatch, resolution: '1080p' };
+          : { ...dataPatch, resolution: OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION };
       } else if (!upscaler && existingNode.data.outscale !== undefined) {
         dataPatch = { ...dataPatch, outscale: undefined };
       }

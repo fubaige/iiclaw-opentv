@@ -36,6 +36,7 @@ import type {
   ProjectMetadata,
 } from '../../shared/types.ts';
 import { isModelAvailable, NODE_RESOLUTIONS } from '../../shared/model-capabilities.ts';
+import { defaultVideoGenerateAudioForId } from '../../shared/model-presentation.ts';
 import { studioPreview } from './preview.ts';
 import { emitEvent, eventBus } from '../events.ts';
 import {
@@ -1487,7 +1488,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
         canvasId: canvas.id,
         canvasRevision: canvas.revision,
         nodeCount: canvas.nodes.length,
-        ...routing?.report([node]),
+        ...routing?.report([node], canvas),
       };
     },
   },
@@ -2107,6 +2108,10 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
                 if (binding.reconciledParams) Object.assign(nodeData, binding.reconciledParams);
               }
             }
+            if (nodeType === 'video' && typeof nodeData.generateAudio !== 'boolean') {
+              const defaultAudio = defaultVideoGenerateAudioForId(nodeData.model);
+              if (defaultAudio !== undefined) nodeData.generateAudio = defaultAudio;
+            }
             if (nodeType === 'audio' && (binding?.model || binding?.providerId)) routing?.bind(nodeType, nodeData, false);
             const node: CanvasNode = {
               id: nodeId,
@@ -2185,7 +2190,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
         addedNodeCount: meta.addedNodes.length,
         addedEdgeCount: meta.addedEdges.length,
         addedNodes: meta.addedNodes,
-        ...routing?.report(meta.addedNodes),
+        ...routing?.report(meta.addedNodes, updated),
         addedEdges: meta.addedEdges,
         idMap: Object.fromEntries(meta.aliasToNodeId.entries()),
       };
@@ -3729,7 +3734,8 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
       attempts = 1;
       return tool.handler(turn ? {
         ...parsed, projectId: turn.binding.projectId, canvasId: turn.binding.canvasId,
-        expectedRevision: turn.binding.revision,
+        expectedRevision: typeof parsed.expectedRevision === 'string' && parsed.expectedRevision
+          ? parsed.expectedRevision : turn.binding.revision,
       } : parsed, deps);
     };
     const output = turn

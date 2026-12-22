@@ -51,7 +51,7 @@ Separately licensed programs retain their own terms.
      BSD-3-Clause, 0BSD, CC-BY-4.0, and MIT/Zlib.
 
 3. Proprietary account connector (desktop packages):
-   - @powerformer/vela-cli 0.1.14 (UNLICENSED), provided by OpenDesign.
+   - @powerformer/vela-cli 0.1.15 (UNLICENSED), provided by OpenDesign.
      The desktop package includes its platform-specific native vela executable
      for optional OpenDesign Cloud sign-in. The Apache-2.0 license for OpenTV
      does not grant rights to this executable. Local BYOK needs no sign-in.

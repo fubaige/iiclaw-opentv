@@ -7,6 +7,10 @@ import type { LocalAgentInfo, WorkflowJob } from '../shared/types.ts';
 import { BUILTIN_LOCAL_AGENTS } from './agents/discovery.ts';
 import type { MediaToolStatus } from './media/ffmpeg.ts';
 import type { ProviderService } from './providers/store.ts';
+import {
+  isOpenDesignVideoDownloadAuthExpiredMessage,
+  isOpenDesignVideoDownloadError,
+} from '../shared/video-download-error.ts';
 
 // Even the suffix of a home-relative path can contain private directory names.
 function homeMarker(file: unknown) {
@@ -180,13 +184,29 @@ export function classifyDiagnosticError(raw: unknown): {
   category: DiagnosticErrorCategory;
   httpStatus?: number;
 } {
-  const text = typeof raw === 'string' ? raw : raw instanceof Error ? raw.message : '';
+  const text = typeof raw === 'string'
+    ? raw
+    : raw instanceof Error
+      ? raw.message
+      : raw && typeof raw === 'object' && typeof (raw as { message?: unknown }).message === 'string'
+        ? (raw as { message: string }).message
+        : '';
   const withoutUrls = text.replace(/https?:\/\/\S+/gi, ' ');
   const statusMatch = withoutUrls.match(/\b(?:HTTP\s*|status[=:\s]+)?([45]\d{2})\b/i);
   const parsedStatus = statusMatch ? Number(statusMatch[1]) : undefined;
-  const httpStatus = sanitizeHttpStatus(parsedStatus);
+  const objectStatus = raw && typeof raw === 'object' ? (raw as { status?: unknown }).status : undefined;
+  const httpStatus = sanitizeHttpStatus(parsedStatus ?? objectStatus);
   const lower = withoutUrls.toLowerCase();
 
+  // A settled video can fail while downloading its finished MP4. Its response
+  // may contain the original billing keyword or an outer HTTP 500 wrapper.
+  // Classify it before generic balance and rate-limit rules.
+  if (isOpenDesignVideoDownloadError(raw)) {
+    if (httpStatus === 401 || isOpenDesignVideoDownloadAuthExpiredMessage(withoutUrls)) {
+      return { category: 'auth_required', httpStatus };
+    }
+    return { category: 'media_error', httpStatus };
+  }
   if (httpStatus === 402 || /insufficient[_\s-]?balance|not enough credit|余额不足|top[\s-]?up/.test(lower)) {
     return { category: 'insufficient_balance', httpStatus };
   }

@@ -74,7 +74,7 @@ export interface VideoOrder {
   id: string;
   /** Each item in a batch has its own order but shares the execution receipt. */
   jobId?: string;
-  /** Server-only receipt. Always rebuild the authenticated request from the current account. */
+  compatible?: { providerId: string; protocol: 'ark-video' | 'agnes-video' | 'openai-videos' };
   taskUrl?: string;
   waitTimedOut?: boolean | 'needs_reconciliation';
   taskId: string;
@@ -143,6 +143,9 @@ export interface NodeTake {
   modelId?: string;
   providerId?: string;
   voiceId?: string;
+  /** Kling 4.5 480p draft render credential (draft_id) used for 1080p upscale. */
+  draftId?: string;
+  promptMode?: string;
   inputFingerprint?: string;
   /** Ordered media content hashes, independent of generated file names and take IDs. */
   outputDigest?: string;
@@ -377,6 +380,9 @@ export interface CanvasNodeData extends Record<string, unknown> {
   durationSec?: number;
   frames?: number;
   generateAudio?: boolean;
+  promptMode?: 'director' | 'standard';
+  /** Kling 4.5 480p draft_id → 1080p final render (request override). */
+  draftId?: string;
   batchCount?: number;
   imageBackground?: 'auto' | 'opaque' | 'transparent';
   imageScenarioId?: string;
@@ -722,12 +728,13 @@ export interface ModelParamSpec {
   description?: string;
 }
 
-export interface ModelOutputProfile {
-  aspectRatio: string;
-  resolution: string;
-}
+import type { CompatibleModelInfo, ModelOutputProfile } from './model-types.ts';
+export type { CompatibleModelDeclaration, CompatibleModelInfo, CompatibleProtocol, VideoAudioCapability, ModelOutputProfile } from './model-types.ts';
 
 export interface ModelCapabilities {
+  supportsImageEdits?: boolean;
+  supportsFirstFrame?: boolean;
+  maxInputVideos?: number;
   strictImageSize?: boolean;
   /** Text chat models: advertised context window / max output in tokens. */
   contextWindow?: number;
@@ -781,6 +788,8 @@ export interface ModelPointsPricing {
 }
 
 export interface ModelDescriptor {
+  /** Compatible catalog provenance. Only the resolved top-level modes and capabilities are executable. */
+  compatible?: CompatibleModelInfo;
   id: string;
   name: string;
   displayName: string;

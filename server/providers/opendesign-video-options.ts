@@ -22,6 +22,8 @@ export interface OpenDesignVideoOptions {
   resolution?: string;
   aspectRatio?: string;
   generateAudio?: boolean;
+  promptMode?: string;
+  draftId?: string;
   idempotencyKey?: string;
   workspaceId?: string;
   workspaceByUser?: Record<string, string>;

@@ -515,7 +515,7 @@ async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, providers?
     }));
 
   const { nodes: laidOutNodes } = ensureNonOverlappingLayout(nodes, edges);
-  return { nodes: laidOutNodes, edges, ...routing?.report(laidOutNodes) };
+  return { nodes: laidOutNodes, edges, ...routing?.report(laidOutNodes, { nodes: laidOutNodes, edges }) };
 }
 
 export interface ListTemplatesOptions {

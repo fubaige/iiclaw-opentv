@@ -11,7 +11,7 @@ import type { ModelDescriptor } from './types.ts';
 export const OFFICIAL_VIDEO_UPSCALER_ID = 'opendesign:eh-llm';
 export const OFFICIAL_VIDEO_UPSCALER_SLUG = 'eh-llm';
 export const OFFICIAL_VIDEO_UPSCALER_RESOLUTIONS = ['720p', '1080p', '2k', '4k'] as const;
-export const OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION = '1080p';
+export const OFFICIAL_VIDEO_UPSCALER_DEFAULT_RESOLUTION = '720p';
 
 export function isOfficialVideoUpscalerId(id?: string | null): boolean {
   const key = (id ?? '').trim().toLowerCase();

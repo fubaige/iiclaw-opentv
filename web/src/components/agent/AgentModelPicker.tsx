@@ -31,6 +31,7 @@ import {
 } from '@shared/agent-utils';
 import type { AgentModelOption, LocalAgentInfo } from '@shared/types';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
+import { modelProviderLabel } from '../../platform/models';
 import { useAppStore } from '@/store/useAppStore';
 import { AgentAvatar, ModelAvatar } from '@/components/common/BrandIcons';
 import { getLocalAgentProbeCopy } from '@/i18n/local-agents';
@@ -135,6 +136,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 }) => {
   const allLocalAgents = useAppStore((s) => s.allLocalAgents);
   const localAgents = useAppStore((s) => s.localAgents);
+  const providers = useAppStore((s) => s.providers);
   const { textModels: nativeTextModels } = useAgentTextModels('opentv-native', undefined, undefined, 'session');
   const modelsLoaded = useAppStore((s) => s.modelsLoaded);
   const modelsStatus = useAppStore((s) => s.modelsStatus);
@@ -181,9 +183,11 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
     const metaMap = new Map<string, { available: boolean; priceLabel?: string }>();
     const items: AgentModelOption[] = textModels.map((m) => {
       metaMap.set(m.id, { available: isModelAvailable(m), priceLabel: m.priceLabel });
+      const providerLabel = modelProviderLabel(m, providers);
+      const baseLabel = m.displayName || m.name;
       return {
         id: m.id,
-        label: m.displayName || m.name,
+        label: providerLabel && !baseLabel.endsWith(`· ${providerLabel}`) ? `${baseLabel} (${providerLabel})` : baseLabel,
         source: 'alias',
       };
     });
@@ -201,7 +205,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
         : 'Built-in director engine for canvas workflows, story bibles, and video assembly',
     };
     return { nativeEntry: entry, nativeModelMetaMap: metaMap };
-  }, [nativeTextModels, signedIn, modelId, isZh]);
+  }, [nativeTextModels, signedIn, modelId, isZh, providers]);
 
   const discoveredCliAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
 

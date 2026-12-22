@@ -1,0 +1,14 @@
+{
+  "videoDownloadFailed": {
+    "zh-CN": "视频已生成但下载失败，可恢复或重试",
+    "en-US": "The video was generated, but downloading failed. Recover or retry."
+  },
+  "videoDownloadAdaptRecovery": {
+    "zh-CN": "视频已成片但下载失败，可取回原视频",
+    "en-US": "The video was generated but downloading failed. Open the task queue to retrieve the original video."
+  },
+  "videoDownloadAuthExpired": {
+    "zh-CN": "OpenDesign 登录已过期，当前画布与提示词已保留",
+    "en-US": "OpenDesign session expired (canvas and prompt preserved)"
+  }
+}

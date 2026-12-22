@@ -8,6 +8,8 @@ import {
 } from './nodeModelAvailability';
 
 export function useNodeAvailabilityEvaluator(forExecution = false) {
+  const canvas = useAppStore(s => forExecution ? s.getActiveCanvas() : undefined);
+  const entities = useAppStore(s => canvas?.consistencyLock?.locked ? s.getActiveProject()?.entities : undefined);
   const models = useAppStore(s => s.models);
   const providers = useAppStore(s => s.providers);
   const localAgents = useAppStore(s => s.localAgents);
@@ -35,6 +37,8 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
     return (node: CanvasNode): NodeModelAvailability =>
       evaluateCanvasNodeAvailability({
         forExecution,
+        canvas,
+        entities,
         node,
         models,
         textModels: textSelection.textModels,
@@ -50,6 +54,8 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
       });
   }, [
     forExecution,
+    canvas,
+    entities,
     models,
     providers,
     localAgents,

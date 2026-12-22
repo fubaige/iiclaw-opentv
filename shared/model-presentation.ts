@@ -1,6 +1,6 @@
 import h3Copy from './local-h3-copy.json' with { type: 'json' };
 import { documentedVideoModelModes } from './video-model-modes.ts';
-import type { ModelDescriptor } from './types.ts';
+import type { ModelDescriptor, VideoAudioCapability } from './types.ts';
 import { isLocalCodingAgentModel } from './local-agent-models.ts';
 
 export type ModelTagTone = 'new' | 'hot' | 'value' | 'fast' | 'audio' | 'alpha';
@@ -12,7 +12,7 @@ export interface ModelTagBadge {
   tone: ModelTagTone;
 }
 
-export type VideoAudioCapability = 'toggle' | 'always-on' | 'unsupported';
+export type { VideoAudioCapability } from './types.ts';
 
 export interface ModelPresentationMeta {
   tags: ModelTagBadge[];
@@ -38,15 +38,15 @@ const NATIVE_AUDIO_SLUGS = new Set([
   'happywan',
 ]);
 
-function normalizeToken(model: Pick<ModelDescriptor, 'id' | 'name' | 'displayName'>): string {
-  return `${model.id} ${model.name} ${model.displayName}`.toLowerCase();
+function normalizeToken(model: Pick<ModelDescriptor, 'id'> & Partial<Pick<ModelDescriptor, 'name' | 'displayName'>>): string {
+  return `${model.id} ${model.name ?? ''} ${model.displayName ?? ''}`.toLowerCase();
 }
 
 function bareSlug(modelId: string): string {
   return modelId.trim().replace(/^(opendesign|fal|wavespeed):/i, '').toLowerCase();
 }
 
-export function supportsModelTransparentBackground(model?: Pick<ModelDescriptor, 'id' | 'name' | 'displayName' | 'modality'> | null): boolean {
+export function supportsModelTransparentBackground(model?: Pick<ModelDescriptor, 'id' | 'modality'> & Partial<Pick<ModelDescriptor, 'name' | 'displayName'>> | null): boolean {
   if (!model || model.modality !== 'image') return false;
   const token = normalizeToken(model);
   return (
@@ -56,8 +56,11 @@ export function supportsModelTransparentBackground(model?: Pick<ModelDescriptor,
   );
 }
 
-export function getVideoAudioCapability(model?: Pick<ModelDescriptor, 'id' | 'name' | 'displayName' | 'modality' | 'supportsAudioOutput'> | null): VideoAudioCapability {
+export function getVideoAudioCapability(model?: VideoAudioCapabilityProbe | null): VideoAudioCapability {
   if (!model || model.modality !== 'video') return 'unsupported';
+  if (model.providerKind === 'openai-compatible') {
+    return model.available === false ? 'unknown' : model.compatible?.audioControl ?? 'unknown';
+  }
   const slug = bareSlug(model.id);
   const token = normalizeToken(model);
   const documented = documentedVideoModelModes(model.id);
@@ -73,6 +76,21 @@ export function getVideoAudioCapability(model?: Pick<ModelDescriptor, 'id' | 'na
     return 'toggle';
   }
   return 'unsupported';
+}
+
+export type VideoAudioCapabilityProbe = Pick<ModelDescriptor, 'id' | 'modality'> & Partial<Pick<ModelDescriptor, 'name' | 'displayName' | 'supportsAudioOutput' | 'providerKind' | 'compatible' | 'available'>>;
+
+/** New video nodes default to native audio on whenever the model can generate audio. */
+export function defaultVideoGenerateAudio(model?: VideoAudioCapabilityProbe | null): boolean {
+  const capability = getVideoAudioCapability(model);
+  return capability === 'toggle' || capability === 'always-on';
+}
+
+/** Model-id-only variant used when creating nodes on the server from a resolved model id. */
+export function defaultVideoGenerateAudioForId(modelId?: string | null): boolean | undefined {
+  const id = String(modelId ?? '').trim();
+  if (!id) return undefined;
+  return defaultVideoGenerateAudio({ id, name: id, displayName: id, modality: 'video' });
 }
 
 export function estimateModelSeconds(model: Pick<ModelDescriptor, 'id' | 'name' | 'displayName' | 'modality' | 'estimatedSeconds' | 'categories'>): number {
@@ -300,7 +318,7 @@ export function getModelPresentation(model: ModelDescriptor): ModelPresentationM
   }
 
   const audioCapability = getVideoAudioCapability(model);
-  if (model.modality === 'video' && audioCapability !== 'unsupported') {
+  if (audioCapability === 'toggle' || audioCapability === 'always-on') {
     pushTag({ id: 'audio', labelZh: '原生音频', labelEn: 'Audio', tone: 'audio' });
   }
 

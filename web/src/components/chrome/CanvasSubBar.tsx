@@ -2,6 +2,7 @@ import { ExportJobActions, exportStage } from '../common/ExportJobActions';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { BRAND } from '@shared/brand';
 import { mediaLimitMessage } from '@shared/media-limit';
+import { isOpenDesignVideoDownloadError } from '@shared/video-download-error';
 import type { WorkflowJob } from '@shared/types';
 import { formatQueuedReason, pendingOrderNotice, queueCopy, videoOrders } from '../../i18n/video-orders';
 import { classifyNodeError } from '../../utils/monetization';
@@ -41,7 +42,6 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { RenameCanvasDialog } from './RenameCanvasDialog';
 import { LazyStyle } from '../common/LazyStyle';
 import canvasSubbarCss from './canvas-subbar.css?inline';
-
 interface PendingCanvasDelete {
   projectId: string;
   canvasId: string;
@@ -51,7 +51,6 @@ interface PendingCanvasDelete {
   isActive: boolean;
   hasDuplicateName: boolean;
 }
-
 // Keep aligned 1-to-1 with @container canvas-subbar breakpoints in canvas-subbar.css.
 const SUBBAR_BP = {
   LABELS_MD: 1320,
@@ -265,6 +264,7 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
       const code = classifyNodeError(raw);
       const friendly = code ? mediaLimitMessage(code, isZh) : undefined;
       if (friendly) return friendly;
+      if (isOpenDesignVideoDownloadError(raw)) return formatUserError(raw, locale);
     }
     return raw;
   };

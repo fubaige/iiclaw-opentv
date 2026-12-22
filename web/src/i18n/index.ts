@@ -50,6 +50,8 @@ const ja = { ...en,
   },
   app: { ...en.app,
   mediaPreview: { original: 'オリジナルをプレビュー', insertHint: 'キャンバスにドラッグするか、＋をクリックして追加', add: 'キャンバスに追加', saved: '保存しました', failed: 'ファイルを保存できませんでした。もう一度お試しください。' },
+  nativeAudioAlwaysOn: 'このモデルでは常に音声付きの動画が生成されます',
+  nativeAudioSilent: 'このモデルでは無音の動画のみ生成されます',
   ...jaNavigation,
 } };
 const ko = { ...en,
@@ -68,6 +70,8 @@ const ko = { ...en,
   },
   app: { ...en.app,
   mediaPreview: { original: '원본 미리보기', insertHint: '캔버스로 드래그하거나 +를 클릭하여 추가', add: '캔버스에 추가', saved: '저장됨', failed: '파일을 저장하지 못했습니다. 다시 시도해 주세요.' },
+  nativeAudioAlwaysOn: '이 모델은 항상 오디오가 포함된 동영상을 생성합니다',
+  nativeAudioSilent: '이 모델은 무음 동영상만 생성합니다',
   ...koNavigation,
 } };
 const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko };

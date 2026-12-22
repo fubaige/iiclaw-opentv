@@ -1,0 +1,219 @@
+name: Desktop install check
+# prepare-draft.ts matches this title to the candidate, excluding public-only checks.
+run-name: Desktop install check · ${{ inputs.candidate_run || 'public' }}
+on:
+  workflow_call:
+    inputs:
+      rehearsal_sha:
+        type: string
+        required: true
+      candidate_run:
+        type: string
+        required: true
+      mode:
+        type: string
+        default: restart
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful matching Desktop candidates run ID for upgrade (empty checks public installers only)
+        type: string
+      mode:
+        description: Install immediately or on quit
+        type: choice
+        options: [restart, quit]
+        default: restart
+      legacy:
+        description: Use OpenTV.app on macOS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  baseline:
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      id: ${{ steps.latest.outputs.id }}
+      key: ${{ steps.latest.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.rehearsal_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          sparse-checkout: |
+            scripts/release
+            shared
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify protected release tag before upgrade
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          node --input-type=module -e "import { verifyTag } from './scripts/release/tag.ts'; verifyTag(process.env)"
+      - name: Restrict rehearsals to the current main workflow run
+        if: inputs.rehearsal_sha
+        env:
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+        run: |
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/desktop-rehearsal.yml@refs/heads/main" ]]
+          [[ "$CANDIDATE_RUN" == "$GITHUB_RUN_ID" ]]
+      - name: Pin the public installer release for both platforms
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json
+          id=$(jq -r '.id' release.json)
+          key=$(node scripts/release/installer-key.ts)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: baseline
+    name: Verify ${{ matrix.os }} from release ${{ needs.baseline.outputs.id }} ${{ needs.baseline.outputs.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            artifact: 'desktop-macos-15-intel-x64'
+          - os: windows-2025
+            artifact: desktop-windows-2025-x64
+          - os: macos-15
+            artifact: desktop-macos-*-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      OPENTV_TELEMETRY: '0'
+      DO_NOT_TRACK: '1'
+      OPENTV_DISPOSABLE_USER: '1'
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.rehearsal_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install test tools
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npm --prefix desktop ci --ignore-scripts
+      - name: Verify upgrade driver for hardened Electron
+        if: inputs.candidate_run != ''
+        run: node scripts/release/check-upgrade-driver.ts
+      - name: Select latest stable release and optional candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALL_OS: ${{ matrix.os }}
+          REHEARSAL_SHA: ${{ inputs.rehearsal_sha }}
+          PATTERN: ${{ matrix.artifact }}
+          BASELINE_ID: ${{ needs.baseline.outputs.id }}
+          BASELINE_KEY: ${{ needs.baseline.outputs.key }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$BASELINE_ID" > release.json
+          if [[ "$(node scripts/release/installer-key.ts)" != "$BASELINE_KEY" ]]; then
+            echo "::error::Baseline installers changed. Rerun Desktop install check."
+            exit 1
+          fi
+          # Only the reusable rehearsal consumes artifacts in the still-running caller.
+          if [[ -n "$REHEARSAL_SHA" ]]; then
+            [[ "$(git rev-parse HEAD)" == "$REHEARSAL_SHA" ]]
+            exit 0
+          fi
+          if [[ -n "$CANDIDATE_RUN" ]]; then
+            [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > run.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN/jobs?per_page=100" > jobs.json
+            node --input-type=module <<'JS'
+          import { candidateCommit } from './scripts/release/prepare-draft.ts';
+          import run from './run.json' with { type: 'json' };
+          import result from './jobs.json' with { type: 'json' };
+          candidateCommit(run, process.env.GITHUB_REPOSITORY, process.env.CANDIDATE_RUN);
+          if (run.head_branch !== process.env.GITHUB_REF_NAME ||
+              (process.env.GITHUB_REF_TYPE === 'tag' && run.head_sha !== process.env.GITHUB_SHA)) {
+            throw new Error('Expected a candidate for this ref');
+          }
+          // Release candidates include Intel. Smaller rehearsals can omit that build.
+          const verified = (arch, name) => result.jobs.some(job =>
+            job.name.endsWith(', ' + arch + ')') && job.conclusion === 'success' &&
+            job.steps.some(step => step.name === name && step.conclusion === 'success'));
+          if (!verified('x64', 'Verify NSIS installer and every installed Windows executable and DLL') ||
+              !verified('arm64', 'Verify signed macOS app')) throw new Error('Expected signed Windows and arm64 Mac candidates');
+          const intel = result.jobs.filter(job => job.name.endsWith('package (macos-15-intel, x64)'));
+          if (intel.length && !intel.some(job => job.conclusion === 'success' &&
+              job.steps.some(step => step.name === 'Verify signed macOS app' && step.conclusion === 'success'))) {
+            throw new Error('Expected signed Intel Mac candidate');
+          }
+          JS
+            if [[ "$INSTALL_OS" == macos-15-intel ]] &&
+               ! jq -e 'any(.jobs[]; .name | endswith("package (macos-15-intel, x64)"))' jobs.json >/dev/null; then
+              echo "Intel candidate omitted. Checking the public Intel installer only." >> "$GITHUB_STEP_SUMMARY"
+              echo "CANDIDATE_RUN=" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            # Signed runs from before the switch to desktop-* still use the public filename prefix.
+            legacy=$(node -p "require('./shared/brand.json').legacy.artifactPrefixes.join(' ')")
+            read -r -a prefixes <<< "$legacy"
+            patterns=(--pattern "$PATTERN")
+            for prefix in "${prefixes[@]}"; do
+              [[ "$prefix" =~ ^[A-Za-z0-9-]+$ ]]
+              patterns+=(--pattern "$prefix-${PATTERN#*-}")
+            done
+            gh run download "$CANDIDATE_RUN" "${patterns[@]}" --dir candidate
+          fi
+      - name: Download this run's signed rehearsal package
+        if: inputs.rehearsal_sha
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ matrix.artifact }}
+          path: candidate
+      - name: Download and verify public installer
+        id: release
+        run: node desktop/e2e/public.mjs release.json
+      - name: Check installation or real upgrade
+        shell: bash
+        env:
+          BASELINE: ${{ steps.release.outputs.path }}
+          OPENTV_E2E_VERSION: ${{ steps.release.outputs.version }}
+          OPENTV_E2E_REPORTS: ${{ runner.temp }}/desktop-e2e
+          MODE: ${{ inputs.mode }}
+          LEGACY: ${{ inputs.legacy }}
+        run: |
+          if [[ -z "$CANDIDATE_RUN" ]]; then
+            node desktop/e2e/install.mjs "$BASELINE" --public
+          else
+            shopt -s nullglob
+            dirs=()
+            for marker in candidate/*/candidate-api-env.txt; do
+              dirs+=("$(dirname "$marker")")
+            done
+            if [[ -f candidate/candidate-api-env.txt ]]; then dirs+=(candidate); fi
+            [[ ${#dirs[@]} -eq 1 ]]
+            args=()
+            if [[ "$RUNNER_OS" == macOS ]]; then args+=(--allow-legacy-quit); fi
+            if [[ "$RUNNER_OS" == macOS && "$LEGACY" == true ]]; then args+=(--legacy); fi
+            node desktop/e2e/upgrade.mjs "$BASELINE" "${dirs[0]}" "$MODE" "${args[@]}"
+          fi
+          echo "Passed $RUNNER_OS from $OPENTV_E2E_VERSION (candidate ${CANDIDATE_RUN:-none})" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desktop-install-${{ matrix.os }}
+          path: ${{ runner.temp }}/desktop-e2e
+          retention-days: 7

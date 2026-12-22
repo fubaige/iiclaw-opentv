@@ -69,6 +69,7 @@ export async function evaluateNodesForRun(
       node,
       canvas,
       plannedNodeIds,
+      entities: canvas?.consistencyLock?.locked ? initial.getActiveProject()?.entities : undefined,
       preferredVideoModelId: userSettings.defaultModels?.video,
       models,
       textModels: textSelection.textModels,

@@ -99,10 +99,12 @@ export async function restrictWindows(file: string, run: Run = runCommand, direc
   }
   const sid = await cached;
   const icacls = path.win32.join(system, 'icacls.exe');
+  // Node can create long snapshot paths that icacls cannot open without the extended prefix.
+  const target = path.win32.resolve(file).length >= 260 ? path.win32.toNamespacedPath(file) : file;
   // The new temporary file is still empty at this point.
   // Establish explicit owner access before removing inherited grants.
-  await run(icacls, [file, '/grant:r', '*' + sid + ':F'], options);
-  await run(icacls, [file, '/inheritance:r'], options);
+  await run(icacls, [target, '/grant:r', '*' + sid + ':F'], options);
+  await run(icacls, [target, '/inheritance:r'], options);
 }
 
 const platformAcl = process.platform === 'win32' ? restrictWindows : undefined;
