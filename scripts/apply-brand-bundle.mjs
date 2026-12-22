@@ -46,6 +46,7 @@ const pkg = readJson(pkgPath);
 pkg.productName = branding.productName;
 pkg.description = `${branding.siteDescription || branding.productName} — desktop shell`;
 pkg.homepage = branding.siteUrl;
+pkg.author = branding.siteName || branding.productName;
 writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
 
 // 4. Root branding folder.

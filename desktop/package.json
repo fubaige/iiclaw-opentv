@@ -7,7 +7,7 @@
   "description": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台 — desktop shell",
   "type": "module",
   "main": "dist/main.mjs",
-  "author": "上海智启心源人工智能科技有限公司",
+  "author": "快聊智能体",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.19.0",

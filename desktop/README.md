@@ -605,7 +605,7 @@ with both reviewed names in the list. Update the exact-list assertion in
 
 1. Check that the signed candidate job passed the installer verification step.
    On a clean Windows 11 VM, inspect the UAC dialog and cancel it. Expect
-   **OpenTV** and **智启心源**. Install per user and
+   **OpenTV** and the site brand name. Install per user and
    confirm the same publisher in Installed apps.
 2. Start from a signed release-profile build that already contains the pin.
    Test-profile builds disable updates. In an isolated VM, serve the stable

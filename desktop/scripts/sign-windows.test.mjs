@@ -12,6 +12,7 @@ import { getAppUpdatePublishConfiguration } from 'app-builder-lib/out/publish/Pu
 import { serializeToYaml } from 'builder-util';
 import { verifyWindowsPublisher } from './verify-windows-publisher.mjs';
 import { replaceWith, timestampServers, windowsSigning } from './sign-windows.mjs';
+import { BRAND } from '../../shared/brand.ts';
 
 const signingDir = resolve(import.meta.dirname, '../../scripts/windows-signing');
 const signingConfig = JSON.parse(readFileSync(join(signingDir, 'signing.json'), 'utf8'));
@@ -87,8 +88,8 @@ test('the signed config extends the desktop config and passes credentials only t
   assert.ok(packager.config.win.signExts.includes('.dll'));
   const win = new WinPackager(packager);
   const update = await getAppUpdatePublishConfiguration(win, null, Arch.x64, false);
-  assert.deepEqual(update.publisherName, ['智启心源']);
-  verifyWindowsPublisher(serializeToYaml(update), '智启心源');
+  assert.deepEqual(update.publisherName, [BRAND.displayName]);
+  verifyWindowsPublisher(serializeToYaml(update), BRAND.displayName);
   const { sign, signingHashAlgorithms } = packager.config.win.signtoolOptions;
   assert.deepEqual(signingHashAlgorithms, ['sha256']);
   tempDir(t);
@@ -297,7 +298,7 @@ test('trusted vendor files are preserved, unsigned DLLs are signed and failures 
 });
 
 test('installer verification rejects missing, empty, different or extra update publishers', () => {
-  const signer = '智启心源';
+  const signer = 'Example Publisher';
   for (const publisherName of [undefined, null, '', [], [''], ['Other'], [signer, 'Other']]) {
     assert.throws(() => verifyWindowsPublisher(serializeToYaml({ publisherName }), signer), /publisherName/);
   }

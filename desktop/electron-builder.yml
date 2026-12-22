@@ -102,10 +102,7 @@ dmg:
 win:
   electronLanguages: *resourceLanguages
   verifyUpdateCodeSignature: true
-  signtoolOptions:
-    # The custom Certum hook has no local PFX from which to infer the signer CN.
-    publisherName:
-      - 智启心源
+  # publisherName is derived from the site brand in scripts/channel.cjs.
   icon: build/icon.png
   target:
     - target: nsis

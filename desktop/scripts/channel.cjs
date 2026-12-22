@@ -87,11 +87,19 @@ module.exports = ({ platform = process.platform, env = process.env } = {}) => {
     // Builds require native media tools. On Windows Electron's toast activator
     // reads the PE ProductName (not app.name) to create or replace <name>.lnk.
     productName: platform === 'win32' ? name : internal.macBundleBaseName,
-    // NSIS uses appInfo.description for both shortcut comments.
-    ...(platform === 'win32' && { extraMetadata: { description: name } }),
+    // The publisher/company shown by Windows (Installed apps, executable version
+    // info) and the packaged package.json author are always the site name, never a
+    // hard-coded company. NSIS uses appInfo.description for shortcut comments.
+    extraMetadata: {
+      author: { name: brand.displayName },
+      ...(platform === 'win32' && { description: name }),
+    },
     // A dedicated executable name (slug) keeps this client side-by-side with
     // other installed apps that share the same display product name.
-    win: { executableName: internal.winExecutableName },
+    win: {
+      executableName: internal.winExecutableName,
+      signtoolOptions: { publisherName: [brand.displayName] },
+    },
     copyright: brand.copyright,
     artifactName: artifact + '.${ext}',
     mac: {

@@ -269,6 +269,7 @@ async function main() {
   desktopPkg.productName = branding.productName;
   desktopPkg.description = `${branding.siteDescription || branding.productName} — desktop shell`;
   desktopPkg.homepage = branding.siteUrl;
+  desktopPkg.author = branding.siteName || branding.productName;
   writeFileSync(desktopPkgPath, `${JSON.stringify(desktopPkg, null, 2)}\n`, 'utf8');
 
   // Rewrite the web manifest with this sub-site's name.

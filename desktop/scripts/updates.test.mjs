@@ -85,7 +85,9 @@ async function nsisFixture(t, signatureError = null, downloadStatus = 200) {
   const { nsis, win } = yaml;
   const publish = { ...yaml.publish, url: channelConfig().publish.url };
   assert.equal(nsis.perMachine, false);
-  const publisherName = win.signtoolOptions?.publisherName;
+  // publisherName is not hard-coded in electron-builder.yml; the channel config
+  // derives it from the site brand for every build.
+  const publisherName = channelConfig().win?.signtoolOptions?.publisherName;
   requirePublisher(publisherName);
   await writeFile(appUpdateConfigPath, JSON.stringify({ ...publish, publisherName, updaterCacheDirName: 'cache' }));
   const contents = Buffer.from('offline installer fixture');
@@ -151,7 +153,7 @@ test('NSIS checks the stable artifact and its SHA-512 before arming silent insta
   assert.deepEqual(fixture.signatures, []);
   publish({ url, sha512 });
   await updates.check('scheduled');
-  assert.deepEqual(fixture.signatures, [['智启心源']]);
+  assert.deepEqual(fixture.signatures, [[BRAND.displayName]]);
   assert.deepEqual(calls.splice(0), [stable + url, 'ready 1.2.3']);
   fixture.quit(0);
   assert.deepEqual(calls, [[path.basename(url), ['--updated', '/S']]]);
