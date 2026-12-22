@@ -1,0 +1,38 @@
+{
+  "brandId": "jiuye-opentv",
+  "productName": "鳞虫Ai短剧",
+  "siteName": "鳞虫Ai短剧",
+  "siteUrl": "https://www.jiuyeyingxiang.com",
+  "siteLogo": "https://linchong1001.oss-cn-beijing.aliyuncs.com/images/16/1795483508512-5olgxlft.png",
+  "siteFavicon": "https://linchong1001.oss-cn-beijing.aliyuncs.com/images/16/1795483512804-8qh5x64s.png",
+  "siteDescription": "鳞虫Ai短剧-AI导演 - 智能视频创作平台",
+  "siteSlogan": "一键从剧本到成片的智能短剧",
+  "siteIcp": "浙ICP备2024121343号",
+  "desktopDownloadUrl": "",
+  "groupQrCode": "https://linchong1001.oss-cn-beijing.aliyuncs.com/images/16/1781057755739-9d4zalho.png",
+  "supportWechatId": "D-ZLiang3",
+  "supportWechatQrCode": "https://linchong1001.oss-cn-beijing.aliyuncs.com/images/16/1790663703499-ffloqbtx.png",
+  "userManualUrl": "https://my.feishu.cn/wiki/KHiowCFS5isSmJkjtuIccHFMnld?from=from_copylink",
+  "appId": "cn.jiuye.opentv",
+  "deepLinkScheme": "jiuye-opentv",
+  "slug": "jiuye-opentv",
+  "artifactPrefix": "Jiuye",
+  "winExecutableName": "jiuye",
+  "shortcutName": "鳞虫Ai短剧",
+  "profileName": "jiuye-opentv",
+  "dataDirName": "jiuye-opentv",
+  "local": {
+    "logo": "branding/logo.png",
+    "favicon": "branding/favicon.png",
+    "icon": "build/icon.icns",
+    "iconPng": "build/icon.png",
+    "web": {
+      "dir": "web/public/branding",
+      "logo": "logo.png",
+      "favicon": "favicon.png",
+      "ico": "favicon.ico"
+    }
+  },
+  "generatedAt": "2026-12-22T12:42:17.092Z",
+  "source": "https://www.jiuyeyingxiang.com/api/public/site-config"
+}

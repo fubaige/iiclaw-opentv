@@ -1,0 +1,38 @@
+{
+  "brandId": "lange-opentv",
+  "productName": "浪歌Ai短视频",
+  "siteName": "浪歌Ai短视频",
+  "siteUrl": "https://lange.hezuo123.cn",
+  "siteLogo": "https://kouk.oss-cn-beijing.aliyuncs.com/images/1/1795484468865-e51c694u.png",
+  "siteFavicon": "https://kouk.oss-cn-beijing.aliyuncs.com/images/1/1795484456549-xbge6ieh.png",
+  "siteDescription": "浪歌短视频- 智能视频创作平台",
+  "siteSlogan": "一键从剧本到成片的智能短剧",
+  "siteIcp": "闽ICP备2025109647号-1",
+  "desktopDownloadUrl": "",
+  "groupQrCode": "",
+  "supportWechatId": "",
+  "supportWechatQrCode": "",
+  "userManualUrl": "",
+  "appId": "cn.lange.opentv",
+  "deepLinkScheme": "lange-opentv",
+  "slug": "lange-opentv",
+  "artifactPrefix": "Lange",
+  "winExecutableName": "lange",
+  "shortcutName": "浪歌Ai短视频",
+  "profileName": "lange-opentv",
+  "dataDirName": "lange-opentv",
+  "local": {
+    "logo": "branding/logo.png",
+    "favicon": "branding/favicon.png",
+    "icon": "build/icon.icns",
+    "iconPng": "build/icon.png",
+    "web": {
+      "dir": "web/public/branding",
+      "logo": "logo.png",
+      "favicon": "favicon.png",
+      "ico": "favicon.ico"
+    }
+  },
+  "generatedAt": "2026-12-22T12:42:19.670Z",
+  "source": "https://lange.hezuo123.cn/api/public/site-config"
+}

@@ -16,83 +16,27 @@ jobs:
           - brand: iiclaw
             arch: arm64
             runner: macos-15
-            site_url: https://www.iiclaw.cn
-            slug: iiclaw-opentv
-            app_id: cn.iiclaw.opentv
-            scheme: iiclaw-opentv
-            prefix: Iiclaw
-            exe: iiclaw
-            shortcut: 快聊智能体创作台
           - brand: iiclaw
             arch: x64
             runner: macos-15-intel
-            site_url: https://www.iiclaw.cn
-            slug: iiclaw-opentv
-            app_id: cn.iiclaw.opentv
-            scheme: iiclaw-opentv
-            prefix: Iiclaw
-            exe: iiclaw
-            shortcut: 快聊智能体创作台
           - brand: jiuye
             arch: arm64
             runner: macos-15
-            site_url: https://www.jiuyeyingxiang.com
-            slug: jiuye-opentv
-            app_id: cn.jiuye.opentv
-            scheme: jiuye-opentv
-            prefix: Jiuye
-            exe: jiuye
-            shortcut: 鳞虫Ai短剧
           - brand: jiuye
             arch: x64
             runner: macos-15-intel
-            site_url: https://www.jiuyeyingxiang.com
-            slug: jiuye-opentv
-            app_id: cn.jiuye.opentv
-            scheme: jiuye-opentv
-            prefix: Jiuye
-            exe: jiuye
-            shortcut: 鳞虫Ai短剧
           - brand: lange
             arch: arm64
             runner: macos-15
-            site_url: https://lange.hezuo123.cn
-            slug: lange-opentv
-            app_id: cn.lange.opentv
-            scheme: lange-opentv
-            prefix: Lange
-            exe: lange
-            shortcut: 浪歌Ai短视频
           - brand: lange
             arch: x64
             runner: macos-15-intel
-            site_url: https://lange.hezuo123.cn
-            slug: lange-opentv
-            app_id: cn.lange.opentv
-            scheme: lange-opentv
-            prefix: Lange
-            exe: lange
-            shortcut: 浪歌Ai短视频
           - brand: kouk
             arch: arm64
             runner: macos-15
-            site_url: https://kouk.hezuo123.cn
-            slug: kouk-opentv
-            app_id: cn.kouk.opentv
-            scheme: kouk-opentv
-            prefix: Kouk
-            exe: kouk
-            shortcut: 扣克AI漫影
           - brand: kouk
             arch: x64
             runner: macos-15-intel
-            site_url: https://kouk.hezuo123.cn
-            slug: kouk-opentv
-            app_id: cn.kouk.opentv
-            scheme: kouk-opentv
-            prefix: Kouk
-            exe: kouk
-            shortcut: 扣克AI漫影
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     env:
@@ -120,46 +64,18 @@ jobs:
           for f in .npmrc desktop/.npmrc packages/opentv/.npmrc integrations/dsh/.npmrc; do
             if [ -f "$f" ]; then grep -v 'min-release-age' "$f" > "$f.tmp" && mv "$f.tmp" "$f" || true; fi
           done
-          echo "min-release-age in effect: $(npm config get min-release-age 2>/dev/null || true)"
-          npm config get min-release-age || true
           npm ci --include=optional --ignore-scripts --no-audit --no-fund
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           npm --prefix desktop run typecheck
-      - name: Install brand tooling (sharp) outside the repo
+      - name: Apply brand bundle
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/brand-tools"
-          cd "$RUNNER_TEMP/brand-tools"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund sharp
-          echo "OPENTV_SHARP_PATH=$RUNNER_TEMP/brand-tools/node_modules/sharp/lib/index.js" >> "$GITHUB_ENV"
+        run: node scripts/apply-brand-bundle.mjs --brand ${{ matrix.brand }}
       - name: Build native media tools
         shell: bash
         run: |
           set -euo pipefail
           if ! command -v pkg-config >/dev/null 2>&1; then brew install pkgconf; fi
           npm --prefix desktop run media
-      - name: Sync brand for ${{ matrix.brand }}
-        shell: bash
-        env:
-          SITE_URL: ${{ matrix.site_url }}
-          BRAND_SLUG: ${{ matrix.slug }}
-          BRAND_APP_ID: ${{ matrix.app_id }}
-          BRAND_SCHEME: ${{ matrix.scheme }}
-          BRAND_PREFIX: ${{ matrix.prefix }}
-          BRAND_EXE: ${{ matrix.exe }}
-          BRAND_SHORTCUT: ${{ matrix.shortcut }}
-        run: |
-          set -euo pipefail
-          node --experimental-strip-types scripts/branding-sync.mjs \
-            --site-url "$SITE_URL" \
-            --slug "$BRAND_SLUG" \
-            --app-id "$BRAND_APP_ID" \
-            --scheme "$BRAND_SCHEME" \
-            --artifact-prefix "$BRAND_PREFIX" \
-            --win-executable "$BRAND_EXE" \
-            --shortcut-name "$BRAND_SHORTCUT"
       - name: Build application
         shell: bash
         run: npm --prefix desktop run build

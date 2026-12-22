@@ -1,0 +1,38 @@
+{
+  "brandId": "iiclaw-opentv",
+  "productName": "快聊智能体",
+  "siteName": "快聊智能体",
+  "siteUrl": "https://www.iiclaw.cn",
+  "siteLogo": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1780999146051-n3okt16m.png",
+  "siteFavicon": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1780999171304-ww8bwxuy.png",
+  "siteDescription": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台",
+  "siteSlogan": "一键从剧本到成片的智能短剧制作工具",
+  "siteIcp": "浙ICP备2024121343号-5",
+  "desktopDownloadUrl": "https://manju1980.oss-cn-beijing.aliyuncs.com/soft/iiclaw-desktop-Setup-x64.exe",
+  "groupQrCode": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1781007389040-7cub2g8v.png",
+  "supportWechatId": "aigcqun8",
+  "supportWechatQrCode": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1794211731962-k58crclp.jpg",
+  "userManualUrl": "https://tcnwzmobocwq.feishu.cn/docx/D8f6d7raxoRxv1xfF1fc6ZQSnmd?from=from_copylink",
+  "appId": "cn.iiclaw.opentv",
+  "deepLinkScheme": "iiclaw-opentv",
+  "slug": "iiclaw-opentv",
+  "artifactPrefix": "Iiclaw",
+  "winExecutableName": "iiclaw",
+  "shortcutName": "快聊智能体创作台",
+  "profileName": "iiclaw-opentv",
+  "dataDirName": "iiclaw-opentv",
+  "local": {
+    "logo": "branding/logo.png",
+    "favicon": "branding/favicon.png",
+    "icon": "build/icon.icns",
+    "iconPng": "build/icon.png",
+    "web": {
+      "dir": "web/public/branding",
+      "logo": "logo.png",
+      "favicon": "favicon.png",
+      "ico": "favicon.ico"
+    }
+  },
+  "generatedAt": "2026-12-22T12:42:14.449Z",
+  "source": "https://www.iiclaw.cn/api/public/site-config"
+}

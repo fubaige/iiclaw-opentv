@@ -1,0 +1,32 @@
+{
+  "name": "鳞虫Ai短剧",
+  "short_name": "鳞虫Ai短剧",
+  "description": "鳞虫Ai短剧-AI导演 - 智能视频创作平台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0d10",
+  "theme_color": "#6e56cf",
+  "lang": "zh-CN",
+  "categories": [
+    "video",
+    "productivity",
+    "utilities",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "/branding/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/branding/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
