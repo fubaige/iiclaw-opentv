@@ -115,7 +115,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --include=optional --ignore-scripts --no-audit --no-fund --min-release-age=0
+          # The lockfile pins @opendesignai/harness 0.9.1-alpha.0 (published 2026-12-20); drop the 5-day
+          # release-age gate so npm ci resolves it on the runner.
+          sed -i '/min-release-age/d' .npmrc desktop/.npmrc packages/opentv/.npmrc integrations/dsh/.npmrc 2>/dev/null || true
+          npm ci --include=optional --ignore-scripts --no-audit --no-fund
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           npm --prefix desktop run typecheck
           npm install --no-save --no-package-lock --no-audit --no-fund sharp
