@@ -1,10 +1,10 @@
 {
   "brandId": "iiclaw-opentv",
-  "productName": "快聊智能体",
-  "siteName": "快聊智能体",
+  "productName": "剪创客视频",
+  "siteName": "剪创客视频",
   "siteUrl": "https://www.iiclaw.cn",
   "siteLogo": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1780999146051-n3okt16m.png",
-  "siteFavicon": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1780999171304-ww8bwxuy.png",
+  "siteFavicon": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1798005715256-wyio20na.png",
   "siteDescription": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台",
   "siteSlogan": "一键从剧本到成片的智能短剧制作工具",
   "siteIcp": "浙ICP备2024121343号-5",
@@ -16,9 +16,10 @@
   "appId": "cn.iiclaw.opentv",
   "deepLinkScheme": "iiclaw-opentv",
   "slug": "iiclaw-opentv",
-  "artifactPrefix": "Iiclaw",
-  "winExecutableName": "iiclaw",
-  "shortcutName": "快聊智能体创作台",
+  "artifactPrefix": "IiclawDrama",
+  "winExecutableName": "iiclaw-drama",
+  "shortcutName": "剪创客视频",
+  "desktopClient": "opentv",
   "profileName": "iiclaw-opentv",
   "dataDirName": "iiclaw-opentv",
   "local": {
@@ -33,6 +34,6 @@
       "ico": "favicon.ico"
     }
   },
-  "generatedAt": "2026-12-22T12:42:14.449Z",
+  "generatedAt": "2026-12-23T09:52:59.010Z",
   "source": "https://www.iiclaw.cn/api/public/site-config"
 }

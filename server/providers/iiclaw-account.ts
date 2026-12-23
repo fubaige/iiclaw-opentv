@@ -11,6 +11,7 @@
  * the codebase and the persisted `opendesign:*` model ids stay unchanged.
  */
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import visualStylesFallback from '../../shared/visual-styles-fallback.json' with { type: 'json' };
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -404,6 +405,49 @@ export async function fetchOpenTvUsage(session: OpenTvSession, query: OpenTvUsag
   return res.data;
 }
 
+export async function fetchOpenTvVisualStyles(session: OpenTvSession): Promise<Array<{
+  value: string; label: string; stylePrompt: string; stylePromptCn?: string;
+  avoidInstructions?: string; styleTag?: string; isPreset?: boolean; sortOrder?: number; previewImage?: string;
+}>> {
+  const res = await openTvFetchJson(`${openTvGatewayBase()}/visual-styles`, session.token, { timeoutMs: 8_000 });
+  if (!res.ok || !Array.isArray(res.data?.styles)) return [];
+  return res.data.styles
+    .filter((row: any) => row && typeof row.value === 'string' && row.value.trim())
+    .map((row: any) => ({
+      value: String(row.value).trim(),
+      label: String(row.label || row.value).trim(),
+      stylePrompt: String(row.stylePrompt || row.style_prompt || ''),
+      stylePromptCn: String(row.stylePromptCn || row.style_prompt_cn || '') || undefined,
+      avoidInstructions: String(row.avoidInstructions || row.avoid_instructions || '') || undefined,
+      styleTag: String(row.styleTag || row.style_tag || '') || undefined,
+      isPreset: Boolean(row.isPreset ?? row.is_preset),
+      sortOrder: Number(row.sortOrder ?? row.sort_order) || 0,
+      previewImage: row.previewImage || row.preview_image || undefined,
+    }));
+}
+
+/** Snapshot of the site's 148 visual_styles rows (user_id=16), bundled with the server so it still works when the gateway endpoint is unavailable. */
+export function readVisualStylesFallback(): Array<{
+  value: string; label: string; stylePrompt: string; stylePromptCn?: string;
+  avoidInstructions?: string; styleTag?: string; isPreset?: boolean; sortOrder?: number; previewImage?: string;
+}> {
+  const raw = (visualStylesFallback as { styles?: unknown }).styles;
+  if (!Array.isArray(raw)) return [];
+  return (raw as Array<Record<string, unknown>>)
+    .filter(row => row && typeof row.value === 'string' && String(row.value).trim())
+    .map(row => ({
+      value: String(row.value).trim(),
+      label: String(row.label || row.value).trim(),
+      stylePrompt: String(row.stylePrompt || ''),
+      stylePromptCn: String(row.stylePromptCn || '') || undefined,
+      avoidInstructions: String(row.avoidInstructions || '') || undefined,
+      styleTag: String(row.styleTag || '') || undefined,
+      isPreset: Boolean(row.isPreset),
+      sortOrder: Number(row.sortOrder) || 0,
+      previewImage: row.previewImage ? String(row.previewImage) : undefined,
+    }));
+}
+
 const LOGIN_ERROR_MAP: Record<string, string> = {
   cancelled: 'cancelled',
   timeout: 'timeout',
@@ -512,14 +556,27 @@ export async function getOpenTvAccountStatus(force = false): Promise<AccountStat
 
 /** Push a refreshed `/api/public/site-config` payload into the runtime brand. */
 export async function refreshRuntimeBrand(): Promise<BrandRuntimeConfig | null> {
-  const res = await openTvFetchJson(`${brandApiUrl()}/api/public/site-config`, '', { timeoutMs: 6_000 });
+  // 桌面客户端走「网站信息」中动态配置的独立站点名称与 Favicon（?desktop=opentv）。
+  // 若后端尚未返回 desktopClients，则保留本客户端已打包的品牌名称/图标，不回退到主站共享名称。
+  const res = await openTvFetchJson(`${brandApiUrl()}/api/public/site-config?desktop=opentv`, '', { timeoutMs: 6_000 });
   if (!res.ok || !res.data) return null;
   const data = res.data as Record<string, unknown>;
+  const desktopClients = (data.desktopClients && typeof data.desktopClients === 'object')
+    ? data.desktopClients as Record<string, { name?: unknown; favicon?: unknown }>
+    : null;
+  const dedicated = desktopClients?.opentv;
+  const dedicatedName = typeof dedicated?.name === 'string' ? dedicated.name.trim() : '';
+  const dedicatedFavicon = typeof dedicated?.favicon === 'string' ? dedicated.favicon.trim() : '';
+  // 后端尚未升级（没有 desktopClients 字段）时保留已打包的客户端名称与图标，不回退到主站共享名称。
+  const sharedFallback = data.desktopClient === 'opentv';
   return setRuntimeBrand({
-    ...(typeof data.siteName === 'string' && data.siteName.trim() ? { productName: data.siteName.trim(), siteName: data.siteName.trim() } : {}),
+    ...(dedicatedName ? { productName: dedicatedName, siteName: dedicatedName }
+      : sharedFallback && typeof data.siteName === 'string' && data.siteName.trim()
+        ? { productName: data.siteName.trim(), siteName: data.siteName.trim() } : {}),
     ...(typeof data.siteUrl === 'string' && data.siteUrl.trim() ? { siteUrl: data.siteUrl.trim() } : {}),
     ...(typeof data.siteLogo === 'string' ? { siteLogo: data.siteLogo } : {}),
-    ...(typeof data.siteFavicon === 'string' ? { siteFavicon: data.siteFavicon } : {}),
+    ...(dedicatedFavicon ? { siteFavicon: dedicatedFavicon }
+      : sharedFallback && typeof data.siteFavicon === 'string' ? { siteFavicon: data.siteFavicon } : {}),
     ...(typeof data.siteDescription === 'string' ? { siteDescription: data.siteDescription } : {}),
     ...(typeof data.siteSlogan === 'string' ? { siteSlogan: data.siteSlogan } : {}),
     ...(typeof data.siteIcp === 'string' ? { siteIcp: data.siteIcp } : {}),

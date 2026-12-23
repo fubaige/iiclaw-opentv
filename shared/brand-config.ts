@@ -52,6 +52,8 @@ export interface BrandConfig {
   artifactPrefix?: string;
   winExecutableName?: string;
   shortcutName?: string;
+  /** 主站桌面客户端标识（例如 opentv / iiclaw），用于刷新品牌时继续读取该客户端的独立站点配置。 */
+  desktopClient?: string;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -87,6 +89,7 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
   artifactPrefix?: string;
   winExecutableName?: string;
   shortcutName?: string;
+  desktopClient?: string;
   local?: LocalBrandAssets;
 }): BrandConfig {
   const siteUrl = validSiteOrigin(siteConfig.siteUrl || options.siteUrl);
@@ -98,11 +101,11 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
   const appId = validAppId(options.appId);
   const deepLinkScheme = validScheme(options.scheme);
   const winExecutableName = str(options.winExecutableName);
-  const shortcutName = str(options.shortcutName);
+  const shortcutName = str(options.shortcutName) || siteName;
   if (winExecutableName && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(winExecutableName)) {
     throw new Error(`Invalid brand winExecutableName: ${winExecutableName}`);
   }
-  if (shortcutName && /["$\r\n]/.test(shortcutName)) {
+  if (/["$\r\n]/.test(shortcutName)) {
     throw new Error(`Invalid brand shortcutName: ${shortcutName}`);
   }
   if (/["$\r\n]/.test(siteName)) {
@@ -129,7 +132,8 @@ export function brandFromSiteConfig(siteConfig: Record<string, unknown>, options
     slug,
     ...(str(options.artifactPrefix) ? { artifactPrefix: str(options.artifactPrefix) } : {}),
     ...(winExecutableName ? { winExecutableName } : {}),
-    ...(shortcutName ? { shortcutName } : {}),
+    shortcutName,
+    ...(str(options.desktopClient) ? { desktopClient: str(options.desktopClient) } : {}),
     profileName: str(options.profileName) || slug,
     dataDirName: slug,
     local: options.local ?? {},

@@ -7,3 +7,5 @@
 !define BRAND_UPDATE_SCHEME "lange-opentv-update"
 !define BRAND_FILE_ASSOC_PREFIX "LANGE-OPENTVTV"
 !define BRAND_PRIMARY_ARCHIVE_EXT ".lange-opentv.zip"
+!define BRAND_WIN_EXECUTABLE "lange"
+!define BRAND_SHORTCUT_NAME "浪歌Ai短视频"

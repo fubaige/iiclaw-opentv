@@ -7,3 +7,5 @@
 !define BRAND_UPDATE_SCHEME "jiuye-opentv-update"
 !define BRAND_FILE_ASSOC_PREFIX "JIUYE-OPENTVTV"
 !define BRAND_PRIMARY_ARCHIVE_EXT ".jiuye-opentv.zip"
+!define BRAND_WIN_EXECUTABLE "jiuye"
+!define BRAND_SHORTCUT_NAME "鳞虫Ai短剧"

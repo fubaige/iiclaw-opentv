@@ -7,3 +7,5 @@
 !define BRAND_UPDATE_SCHEME "kouk-opentv-update"
 !define BRAND_FILE_ASSOC_PREFIX "KOUK-OPENTVTV"
 !define BRAND_PRIMARY_ARCHIVE_EXT ".kouk-opentv.zip"
+!define BRAND_WIN_EXECUTABLE "kouk"
+!define BRAND_SHORTCUT_NAME "扣克AI漫影"

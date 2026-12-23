@@ -12,9 +12,50 @@ import roots from '../config/runtime-config-roots.json' with { type: 'json' };
 import { build } from 'esbuild';
 import { resolveVelaCliBin } from '@powerformer/vela-cli';
 import { mainBrand } from './main-brand.mjs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { access, chmod, copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// 包装前解析本客户端的品牌身份：名称/图标全部来自主站「系统配置 → 网站信息」，
+// 这里只解析站点地址与渠道参数，不存在硬编码的产品名或图标。
+function resolveBrandSyncArgs(desktopDir) {
+  let existing = {};
+  try {
+    existing = JSON.parse(readFileSync(join(desktopDir, '..', 'shared', 'brand.generated.json'), 'utf8'));
+  } catch { /* 首次构建尚无品牌文件 */ }
+  const withDefault = (value, fallback) => (String(value || '').trim() || fallback);
+  const siteUrl = withDefault(
+    process.env.OPENTV_BRAND_SITE_URL || existing.siteUrl,
+    'https://www.iiclaw.cn',
+  );
+  const slug = withDefault(process.env.OPENTV_BRAND_SLUG || existing.slug, 'iiclaw-opentv');
+  const appId = withDefault(process.env.OPENTV_BRAND_APP_ID || existing.appId, `cn.${slug}.opentv`);
+  const scheme = withDefault(process.env.OPENTV_BRAND_SCHEME || existing.deepLinkScheme, `${slug}-opentv`);
+  const host = (() => { try { return new URL(siteUrl).hostname.toLowerCase(); } catch { return ''; } })();
+  // 主站客户端标识：优先沿用已生成品牌里的 desktopClient，否则主站默认 opentv。
+  const desktop = process.env.OPENTV_BRAND_DESKTOP
+    || existing.desktopClient
+    || (host === 'iiclaw.cn' || host.endsWith('.iiclaw.cn') ? 'opentv' : '');
+  const args = ['--slug', slug, '--app-id', appId, '--scheme', scheme];
+  if (desktop) args.push('--desktop', desktop);
+  args.push('--site-url', siteUrl);
+  return args;
+}
+
+function syncBrandFromSite(desktopDir) {
+  if (process.env.OPENTV_SKIP_BRAND_SYNC === '1') return;
+  const script = join(desktopDir, '..', 'scripts', 'branding-sync.mjs');
+  const args = ['--experimental-strip-types', script, ...resolveBrandSyncArgs(desktopDir)];
+  console.log('[build] syncing brand config from site 网站信息 ...');
+  execFileSync(process.execPath, args, { stdio: 'inherit', cwd: join(desktopDir, '..') });
+}
+
+// 打包前自动从主站「网站信息」读取本客户端的独立站点名称与 Favicon，生成品牌资源。
+// 换名或换图标后直接重新打包即可生效；如需离线沿用已有品牌资源，设置 OPENTV_SKIP_BRAND_SYNC=1。
+const desktopDirForBrand = fileURLToPath(new URL('..', import.meta.url));
+syncBrandFromSite(desktopDirForBrand);
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 await access('../web/dist/index.html');

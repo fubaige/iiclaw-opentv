@@ -13,6 +13,8 @@ export function startupPaths(srcDir: string, resources?: string) {
   function resolveDesktopIconPath() {
     return [
       path.resolve(srcDir, '..', 'build', 'icon.png'),
+      path.resolve(srcDir, '..', 'build', 'icon.ico'),
+      path.resolve(appRoot, 'web', 'dist', 'branding', 'favicon.ico'),
       path.resolve(appRoot, 'web', 'dist', 'icon-512.png'),
     ].find(file => existsSync(file));
   }
