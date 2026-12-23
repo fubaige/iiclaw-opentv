@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 150
     env:
       OPENTV_TELEMETRY: '0'
+      OPENTV_SKIP_BRAND_SYNC: '1'
       DO_NOT_TRACK: '1'
       OPENTV_API_ENV: prod
       OPENTV_UPDATE_CHANNEL: none
