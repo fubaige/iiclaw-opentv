@@ -1,6 +1,6 @@
 /**
  * Download the macOS artifacts of a workflow run, unpack them into
- * desktop/release/brands/<site>/ and upload to OSS.
+ * dist-desktop/mac/<site>/ and upload to OSS.
  *
  * Usage: node fetch-mac-artifacts.mjs <runId>
  */
@@ -12,7 +12,7 @@ const RUN_ID = process.argv[2];
 if (!RUN_ID) { console.error('usage: node fetch-mac-artifacts.mjs <runId>'); process.exit(1); }
 const token = fs.readFileSync('C:/Users/Administrator/AppData/Local/Temp/opencode/.gh-token', 'utf8').trim();
 const TMP = 'C:/Users/Administrator/AppData/Local/Temp/opencode';
-const BRANDS = 'D:/www/opentv-main/desktop/release/brands';
+const BRANDS = 'D:/www/opentv-main/dist-desktop/mac';
 
 async function api(pathname) {
   const res = await fetch('https://api.github.com' + pathname, {
