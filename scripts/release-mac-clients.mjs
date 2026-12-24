@@ -10,7 +10,7 @@
  *      同步上传 DMG/ZIP/blockmap/latest-mac.yml 到 OSS soft/opentv/
  *
  * 用法：
- *   node scripts/release-mac-clients.mjs                 # 触发并等待回收（默认输出 dist-desktop/mac/）
+ *   node scripts/release-mac-clients.mjs                 # 触发并等待回收（默认输出 dist-desktop/）
  *   node scripts/release-mac-clients.mjs --run <runId>   # 只回收已有 run
  *   node scripts/release-mac-clients.mjs --run <runId> --oss   # 回收并上传 OSS
  */
@@ -20,7 +20,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_ROOT = path.join(ROOT, 'dist-desktop', 'mac');
+const OUT_ROOT = path.join(ROOT, 'dist-desktop');
 const REPO = 'fubaige/iiclaw-opentv';
 const WORKFLOW = 'Build desktop clients (4 sites)';
 const SITES = ['iiclaw', 'jiuye', 'kouk', 'lange'];
@@ -90,7 +90,7 @@ async function collect(runId) {
     const m = /^Desktop-mac-(iiclaw|jiuye|kouk|lange)-(arm64|x64)$/.exec(a.name);
     if (!m) continue;
     const [, site, arch] = m;
-    const dest = path.join(OUT_ROOT, site);
+    const dest = OUT_ROOT;
     fs.mkdirSync(dest, { recursive: true });
     const zipPath = path.join(TMP, `mac-${site}-${arch}-art.zip`);
     console.log(`[mac-release] downloading ${a.name} (${Math.round(a.size_in_bytes / 1048576)}MB)`);
@@ -99,7 +99,10 @@ async function collect(runId) {
     const outDir = path.join(TMP, `mac-${site}-${arch}-extract`);
     extractZip(zipPath, outDir);
     for (const f of fs.readdirSync(outDir)) {
-      const target = f === 'latest-mac.yml' ? `latest-mac-${arch}.yml` : f;
+      // latest-mac.yml 按站点区分（iiclaw 保持通用名，其余加站点后缀）
+      const target = f === 'latest-mac.yml'
+        ? (site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`)
+        : f;
       fs.copyFileSync(path.join(outDir, f), path.join(dest, target));
     }
     fs.rmSync(zipPath, { force: true });
@@ -127,10 +130,10 @@ async function uploadOss() {
     if (res.status !== 200) throw new Error('oss upload failed ' + key);
   };
   for (const site of SITES) {
-    const dir = path.join(OUT_ROOT, site);
+    const dir = OUT_ROOT;
     if (!fs.existsSync(dir)) continue;
     for (const arch of ARCHES) {
-      const yml = path.join(dir, `latest-mac-${arch}.yml`);
+      const yml = path.join(dir, site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`);
       if (!fs.existsSync(yml)) continue;
       const text = fs.readFileSync(yml, 'utf8');
       const urls = [...new Set([...text.matchAll(/url:\s*(.+)/g)].map((x) => x[1].trim()))];
