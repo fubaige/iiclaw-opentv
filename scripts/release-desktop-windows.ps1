@@ -95,6 +95,10 @@ foreach ($key in $Sites) {
     if (Test-Path -LiteralPath ($exe + '.blockmap')) { Copy-Item -LiteralPath ($exe + '.blockmap') -Destination ($dest + '.blockmap') -Force }
     $mb = [math]::Round((Get-Item -LiteralPath $dest).Length / 1MB, 1)
     Say "OK $key -> $dest ($mb MB) productName=$($brand.productName) shortcut=$($brand.shortcutName) exe=$($brand.winExecutableName) favicon=$($brand.siteFavicon)"
+    # 交付物只保留在 dist-desktop；删除 desktop\release 中间产物，避免误用旧/重复安装包。
+    foreach ($f in @($exe, ($exe + '.blockmap'), (Join-Path $root 'desktop\release\latest.yml'))) {
+      if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
   } finally { Pop-Location }
 }
 
