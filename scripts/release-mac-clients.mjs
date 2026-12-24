@@ -10,8 +10,9 @@
  *      同步上传 DMG/ZIP/blockmap/latest-mac.yml 到 OSS soft/opentv/
  *
  * 用法：
- *   node scripts/release-mac-clients.mjs                 # 触发并等待回收
+ *   node scripts/release-mac-clients.mjs                 # 触发并等待回收（默认输出 dist-desktop/mac/）
  *   node scripts/release-mac-clients.mjs --run <runId>   # 只回收已有 run
+ *   node scripts/release-mac-clients.mjs --run <runId> --oss   # 回收并上传 OSS
  */
 import fs from 'node:fs';
 import path from 'node:path';
