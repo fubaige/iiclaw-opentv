@@ -1,6 +1,6 @@
 /**
  * Download the macOS artifacts of a workflow run, unpack them into
- * dist-desktop/mac/<site>/ and upload to OSS.
+ * dist-desktop/ and upload to OSS.
  *
  * Usage: node fetch-mac-artifacts.mjs <runId>
  */
@@ -12,7 +12,7 @@ const RUN_ID = process.argv[2];
 if (!RUN_ID) { console.error('usage: node fetch-mac-artifacts.mjs <runId>'); process.exit(1); }
 const token = fs.readFileSync('C:/Users/Administrator/AppData/Local/Temp/opencode/.gh-token', 'utf8').trim();
 const TMP = 'C:/Users/Administrator/AppData/Local/Temp/opencode';
-const BRANDS = 'D:/www/opentv-main/dist-desktop/mac';
+const BRANDS = 'D:/www/opentv-main/dist-desktop';
 
 async function api(pathname) {
   const res = await fetch('https://api.github.com' + pathname, {
@@ -38,7 +38,7 @@ for (const a of arts) {
   fs.writeFileSync(zipPath, buf);
 
   // Extract like the old extract_mac_019b.cjs did: flat DMG/ZIP/blockmap/latest-mac.yml.
-  const dest = path.join(BRANDS, site);
+  const dest = BRANDS;
   fs.mkdirSync(dest, { recursive: true });
   const outDir = path.join(TMP, `mac-${site}-${arch}-extract`);
   fs.rmSync(outDir, { recursive: true, force: true });
@@ -55,7 +55,9 @@ for n in z.namelist():
         print('extracted', base)
 `, zipPath, outDir], { stdio: 'inherit' });
   for (const f of fs.readdirSync(outDir)) {
-    const target = f === 'latest-mac.yml' ? `latest-mac-${arch}.yml` : f;
+    const target = f === 'latest-mac.yml'
+      ? (site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`)
+      : f;
     fs.copyFileSync(path.join(outDir, f), path.join(dest, target));
   }
   console.log(`placed ${a.name} into ${dest}`);
