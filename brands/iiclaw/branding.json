@@ -3,13 +3,13 @@
   "productName": "剪创客视频",
   "siteName": "剪创客视频",
   "siteUrl": "https://www.iiclaw.cn",
-  "siteLogo": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1780999146051-n3okt16m.png",
-  "siteFavicon": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1798005715256-wyio20na.png",
+  "siteLogo": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1798095245756-oa7bc0ee.png",
+  "siteFavicon": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1798095267863-cnnnqghk.png",
   "siteDescription": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台",
   "siteSlogan": "一键从剧本到成片的智能短剧制作工具",
   "siteIcp": "浙ICP备2024121343号-5",
   "desktopDownloadUrl": "https://manju1980.oss-cn-beijing.aliyuncs.com/soft/iiclaw-desktop-Setup-x64.exe",
-  "groupQrCode": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1781007389040-7cub2g8v.png",
+  "groupQrCode": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1798095337369-1wmos6c9.jpg",
   "supportWechatId": "aigcqun8",
   "supportWechatQrCode": "https://manju1980.oss-cn-beijing.aliyuncs.com/images/16/1794211731962-k58crclp.jpg",
   "userManualUrl": "https://tcnwzmobocwq.feishu.cn/docx/D8f6d7raxoRxv1xfF1fc6ZQSnmd?from=from_copylink",
@@ -34,6 +34,6 @@
       "ico": "favicon.ico"
     }
   },
-  "generatedAt": "2026-12-23T09:52:59.010Z",
+  "generatedAt": "2026-12-24T09:51:30.660Z",
   "source": "https://www.iiclaw.cn/api/public/site-config"
 }
