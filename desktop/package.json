@@ -3,7 +3,7 @@
   "productName": "剪创客视频",
   "desktopName": "opentv.desktop",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台 — desktop shell",
   "type": "module",
   "main": "dist/main.mjs",
