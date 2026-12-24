@@ -1,6 +1,6 @@
 {
   "name": "opentv",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "Open-source alternative to Higgsfield & LibTV — the best tool to make & watch hit short dramas and motion comics for ReelShort, DramaBox & PineDrama at 10x lower cost",
   "homepage": "https://github.com/nexu-io/opentv#readme",
   "repository": {
@@ -122,6 +122,7 @@
     "postcss": "^8.5.35",
     "postcss-selector-parser": "^7.2.1",
     "puppeteer-core": "^26.1.0",
+    "sharp": "^0.34.5",
     "typescript": "^5.9.3",
     "vite": "^6.4.5"
   },
