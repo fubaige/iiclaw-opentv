@@ -1,13 +1,13 @@
 {
   "name": "@opentv/desktop",
-  "productName": "快聊智能体",
+  "productName": "剪创客视频",
   "desktopName": "opentv.desktop",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "快聊智能体-剪创客Ai-AI导演 - 智能视频创作平台 — desktop shell",
   "type": "module",
   "main": "dist/main.mjs",
-  "author": "快聊智能体",
+  "author": "剪创客视频",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22.19.0",
