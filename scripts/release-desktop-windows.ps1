@@ -8,7 +8,7 @@
     2. npm run build（web/dist）
     3. desktop/scripts/build.mjs + smoke-main.mjs
     4. desktop/scripts/pack.mjs --win nsis --x64 --publish never
-  产物复制到 <repo>\dist-desktop\<site>-opentv-win-x64-setup.exe，日志写入 dist-desktop\release-desktop-windows.log。
+  产物复制到 <repo>\dist-desktop\<site>-opentv-win-x64-setup.exe，日志写入 %TEMP%\release-desktop-windows.log（dist-desktop 只保留 exe/dmg）。
 
   可用 -Sites 指定单个或多个站点，例如：
     powershell -ExecutionPolicy Bypass -File scripts\release-desktop-windows.ps1 -Sites iiclaw,kouk
@@ -24,7 +24,8 @@ param(
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $outDir = Join-Path $root 'dist-desktop'
-$log = Join-Path $outDir 'release-desktop-windows.log'
+# 日志写到临时目录，不放进 dist-desktop（该目录只保留 exe / dmg 安装包）。
+$log = Join-Path $env:TEMP 'release-desktop-windows.log'
 
 $env:OPENTV_SKIP_WINDOWS_TOOLS = if ($env:OPENTV_SKIP_WINDOWS_TOOLS) { $env:OPENTV_SKIP_WINDOWS_TOOLS } else { '1' }
 $env:OPENTV_TELEMETRY = '0'
@@ -92,10 +93,12 @@ foreach ($key in $Sites) {
     if (-not (Test-Path -LiteralPath $exe)) { $failed = "$key (missing artifact $exe)"; break }
     $dest = Join-Path $outDir ($key + '-opentv-win-x64-setup.exe')
     Copy-Item -LiteralPath $exe -Destination $dest -Force
-    if (Test-Path -LiteralPath ($exe + '.blockmap')) { Copy-Item -LiteralPath ($exe + '.blockmap') -Destination ($dest + '.blockmap') -Force }
     $mb = [math]::Round((Get-Item -LiteralPath $dest).Length / 1MB, 1)
     Say "OK $key -> $dest ($mb MB) productName=$($brand.productName) shortcut=$($brand.shortcutName) exe=$($brand.winExecutableName) favicon=$($brand.siteFavicon)"
-    # 交付物只保留在 dist-desktop；删除 desktop\release 中间产物，避免误用旧/重复安装包。
+    # dist-desktop 只保留 exe / dmg：清理 blockmap、日志、yml 等其它文件，并删除 desktop\release 中间产物。
+    Get-ChildItem -LiteralPath $outDir -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Extension -notin '.exe', '.dmg' } |
+      Remove-Item -Force -ErrorAction SilentlyContinue
     foreach ($f in @($exe, ($exe + '.blockmap'), (Join-Path $root 'desktop\release\latest.yml'))) {
       if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
