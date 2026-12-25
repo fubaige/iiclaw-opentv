@@ -55,10 +55,7 @@ for n in z.namelist():
         print('extracted', base)
 `, zipPath, outDir], { stdio: 'inherit' });
   for (const f of fs.readdirSync(outDir)) {
-    const target = f === 'latest-mac.yml'
-      ? (site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`)
-      : f;
-    fs.copyFileSync(path.join(outDir, f), path.join(dest, target));
+    if (f.toLowerCase().endsWith('.dmg')) fs.copyFileSync(path.join(outDir, f), path.join(dest, f));
   }
   console.log(`placed ${a.name} into ${dest}`);
 }
