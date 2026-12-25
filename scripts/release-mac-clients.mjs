@@ -5,14 +5,12 @@
  * 流程：
  *   1. 触发 GitHub workflow "Build desktop clients (4 sites)"（fubaige/iiclaw-opentv, ref=main）
  *   2. 轮询 run 直到结束（约 12 分钟）
- *   3. 下载 8 个 Desktop-mac-* artifact 并解压到 dist-desktop\mac\<site>\
- *   4. 若配置了 OSS（C:\Users\Administrator\AppData\Local\Temp\opencode\oss_cfg.json），
- *      同步上传 DMG/ZIP/blockmap/latest-mac.yml 到 OSS soft/opentv/
+ *   3. 下载 8 个 Desktop-mac-* artifact，仅把 DMG 安装包解压到 dist-desktop\
+ *      （zip / blockmap / latest-mac.yml / 日志等其它文件全部丢弃）
  *
  * 用法：
- *   node scripts/release-mac-clients.mjs                 # 触发并等待回收（默认输出 dist-desktop/）
+ *   node scripts/release-mac-clients.mjs                 # 触发并等待回收（输出 dist-desktop\）
  *   node scripts/release-mac-clients.mjs --run <runId>   # 只回收已有 run
- *   node scripts/release-mac-clients.mjs --run <runId> --oss   # 回收并上传 OSS
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,64 +88,29 @@ async function collect(runId) {
     const m = /^Desktop-mac-(iiclaw|jiuye|kouk|lange)-(arm64|x64)$/.exec(a.name);
     if (!m) continue;
     const [, site, arch] = m;
-    const dest = OUT_ROOT;
-    fs.mkdirSync(dest, { recursive: true });
     const zipPath = path.join(TMP, `mac-${site}-${arch}-art.zip`);
     console.log(`[mac-release] downloading ${a.name} (${Math.round(a.size_in_bytes / 1048576)}MB)`);
     const res = await api(`/repos/${REPO}/actions/artifacts/${a.id}/zip`);
     fs.writeFileSync(zipPath, Buffer.from(await res.arrayBuffer()));
     const outDir = path.join(TMP, `mac-${site}-${arch}-extract`);
     extractZip(zipPath, outDir);
+    // dist-desktop 只保留 dmg 安装包；zip / blockmap / yml 全部丢弃。
     for (const f of fs.readdirSync(outDir)) {
-      // latest-mac.yml 按站点区分（iiclaw 保持通用名，其余加站点后缀）
-      const target = f === 'latest-mac.yml'
-        ? (site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`)
-        : f;
-      fs.copyFileSync(path.join(outDir, f), path.join(dest, target));
+      if (!f.toLowerCase().endsWith('.dmg')) continue;
+      fs.copyFileSync(path.join(outDir, f), path.join(OUT_ROOT, f));
+      console.log(`[mac-release] placed ${f} -> ${OUT_ROOT}`);
     }
     fs.rmSync(zipPath, { force: true });
-    console.log(`[mac-release] placed ${a.name} -> ${dest}`);
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
-  console.log(`[mac-release] DONE -> ${OUT_ROOT}`);
-}
-
-async function uploadOss() {
-  if (!fs.existsSync(OSS_CFG)) { console.log('[mac-release] no oss config, skip upload'); return; }
-  const cfg = JSON.parse(fs.readFileSync(OSS_CFG, 'utf8'));
-  const { accessKeyId: ak, accessKeySecret: sk, bucket } = cfg.aliyun;
-  const crypto = await import('node:crypto');
-  const https = await import('node:https');
-  const host = `${bucket}.oss-cn-beijing.aliyuncs.com`;
-  const sign = (key, type, expires) => {
-    const canon = `PUT\n\n${type}\n${expires}\n/${bucket}/${key}`;
-    const sig = crypto.createHmac('sha1', sk).update(canon).digest('base64');
-    return `https://${host}/${key.split('/').map(encodeURIComponent).join('/')}?OSSAccessKeyId=${encodeURIComponent(ak)}&Expires=${expires}&Signature=${encodeURIComponent(sig)}`;
-  };
-  const upload = async (file, key, type) => {
-    const expires = Math.floor(Date.now() / 1000) + 1800;
-    const res = await fetch(sign(key, type, expires), { method: 'PUT', headers: { 'Content-Type': type, 'Content-Length': String(fs.statSync(file).size) }, body: fs.createReadStream(file), duplex: 'half' });
-    console.log(res.status === 200 ? 'OSS OK' : 'OSS FAIL ' + res.status, key);
-    if (res.status !== 200) throw new Error('oss upload failed ' + key);
-  };
-  for (const site of SITES) {
-    const dir = OUT_ROOT;
-    if (!fs.existsSync(dir)) continue;
-    for (const arch of ARCHES) {
-      const yml = path.join(dir, site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`);
-      if (!fs.existsSync(yml)) continue;
-      const text = fs.readFileSync(yml, 'utf8');
-      const urls = [...new Set([...text.matchAll(/url:\s*(.+)/g)].map((x) => x[1].trim()))];
-      for (const f of urls) for (const name of [f, f + '.blockmap']) {
-        const local = path.join(dir, name);
-        if (!fs.existsSync(local)) continue;
-        const type = name.endsWith('.dmg') ? 'application/x-apple-diskimage' : name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream';
-        await upload(local, `soft/opentv/${name}`, type);
-      }
-      const ossName = site === 'iiclaw' ? `latest-mac-${arch}.yml` : `latest-mac-${arch}-${site}.yml`;
-      await upload(yml, `soft/opentv/${ossName}`, 'text/yaml');
+  // 清理 dist-desktop 中非 exe / dmg 的残留文件。
+  for (const e of fs.readdirSync(OUT_ROOT, { withFileTypes: true })) {
+    if (e.isFile() && !/\.(exe|dmg)$/i.test(e.name)) {
+      fs.rmSync(path.join(OUT_ROOT, e.name), { force: true });
+      console.log(`[mac-release] removed ${e.name}`);
     }
   }
-  console.log('[mac-release] OSS upload done');
+  console.log(`[mac-release] DONE -> ${OUT_ROOT}`);
 }
 
 const existing = arg('--run');
@@ -159,6 +122,5 @@ if (!runId) {
   console.log(`[mac-release] triggered run ${runId} (${run.html_url})`);
 }
 const final = await waitRun(runId);
-if (final.conclusion !== 'success') { console.error(`[mac-release] run ${runId} failed: ${final.conclusion}`); process.exit(1); }
+if (final.conclusion !== 'success' && !process.argv.includes('--force')) { console.error(`[mac-release] run ${runId} failed: ${final.conclusion}`); process.exit(1); }
 await collect(runId);
-if (process.argv.includes('--oss')) await uploadOss();
