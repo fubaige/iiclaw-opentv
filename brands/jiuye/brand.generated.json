@@ -19,6 +19,7 @@
   "artifactPrefix": "Jiuye",
   "winExecutableName": "jiuye",
   "shortcutName": "鳞虫Ai短剧",
+  "desktopClient": "opentv",
   "profileName": "jiuye-opentv",
   "dataDirName": "jiuye-opentv",
   "local": {
@@ -33,6 +34,6 @@
       "ico": "favicon.ico"
     }
   },
-  "generatedAt": "2026-12-23T09:53:32.515Z",
+  "generatedAt": "2026-12-26T08:24:20.257Z",
   "source": "https://www.jiuyeyingxiang.com/api/public/site-config"
 }

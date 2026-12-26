@@ -1,10 +1,10 @@
 {
   "brandId": "kouk-opentv",
-  "productName": "扣克AI漫影",
-  "siteName": "扣克AI漫影",
+  "productName": "短剧改编",
+  "siteName": "短剧改编",
   "siteUrl": "https://kouk.hezuo123.cn",
   "siteLogo": "https://kouk.oss-cn-beijing.aliyuncs.com/images/1/1795484482458-mvq9paja.png",
-  "siteFavicon": "https://kouk.oss-cn-beijing.aliyuncs.com/images/1/1795484486259-1lq0j9oq.png",
+  "siteFavicon": "https://kouk.oss-cn-beijing.aliyuncs.com/images/1/1798095069457-1yb2ecyk.png",
   "siteDescription": "扣克漫影 - 智能视频创作平台。对接的即梦2.0满血版的独立API，不排队，不卡审",
   "siteSlogan": "一键从剧本到成片的智能短剧制作工具",
   "siteIcp": "闽ICP备2025109647号-1",
@@ -18,7 +18,8 @@
   "slug": "kouk-opentv",
   "artifactPrefix": "Kouk",
   "winExecutableName": "kouk",
-  "shortcutName": "扣克AI漫影",
+  "shortcutName": "短剧改编",
+  "desktopClient": "opentv",
   "profileName": "kouk-opentv",
   "dataDirName": "kouk-opentv",
   "local": {
@@ -33,6 +34,6 @@
       "ico": "favicon.ico"
     }
   },
-  "generatedAt": "2026-12-23T09:53:30.411Z",
+  "generatedAt": "2026-12-26T08:24:18.304Z",
   "source": "https://kouk.hezuo123.cn/api/public/site-config"
 }

@@ -33,11 +33,10 @@ function resolveBrandSyncArgs(desktopDir) {
   const slug = withDefault(process.env.OPENTV_BRAND_SLUG || existing.slug, 'iiclaw-opentv');
   const appId = withDefault(process.env.OPENTV_BRAND_APP_ID || existing.appId, `cn.${slug}.opentv`);
   const scheme = withDefault(process.env.OPENTV_BRAND_SCHEME || existing.deepLinkScheme, `${slug}-opentv`);
-  const host = (() => { try { return new URL(siteUrl).hostname.toLowerCase(); } catch { return ''; } })();
-  // 主站客户端标识：优先沿用已生成品牌里的 desktopClient，否则主站默认 opentv。
+  // 本仓库构建的 OpenTV 封装端默认对应 agent智能体封装端（opentv）。
   const desktop = process.env.OPENTV_BRAND_DESKTOP
     || existing.desktopClient
-    || (host === 'iiclaw.cn' || host.endsWith('.iiclaw.cn') ? 'opentv' : '');
+    || 'opentv';
   const args = ['--slug', slug, '--app-id', appId, '--scheme', scheme];
   if (desktop) args.push('--desktop', desktop);
   args.push('--site-url', siteUrl);

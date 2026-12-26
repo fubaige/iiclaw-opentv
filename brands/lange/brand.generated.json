@@ -19,6 +19,7 @@
   "artifactPrefix": "Lange",
   "winExecutableName": "lange",
   "shortcutName": "浪歌Ai短视频",
+  "desktopClient": "opentv",
   "profileName": "lange-opentv",
   "dataDirName": "lange-opentv",
   "local": {
@@ -33,6 +34,6 @@
       "ico": "favicon.ico"
     }
   },
-  "generatedAt": "2026-12-23T09:53:34.613Z",
+  "generatedAt": "2026-12-26T08:24:22.225Z",
   "source": "https://lange.hezuo123.cn/api/public/site-config"
 }

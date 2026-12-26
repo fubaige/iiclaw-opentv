@@ -1,6 +1,6 @@
 {
-  "name": "扣克AI漫影",
-  "short_name": "扣克AI漫影",
+  "name": "短剧改编",
+  "short_name": "短剧改编",
   "description": "扣克漫影 - 智能视频创作平台。对接的即梦2.0满血版的独立API，不排队，不卡审",
   "start_url": "/",
   "scope": "/",

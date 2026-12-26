@@ -27,15 +27,14 @@ if (!siteUrlRaw) {
   process.exit(1);
 }
 const siteUrl = validSiteOrigin(siteUrlRaw);
-const siteHost = (() => { try { return new URL(siteUrl).hostname.toLowerCase(); } catch { return ''; } })();
-// 本仓库对应主站的「生成短剧」桌面客户端；其他分站品牌构建沿用原有主站品牌。
-const isIiclawMainSite = siteHost === 'iiclaw.cn' || siteHost.endsWith('.iiclaw.cn');
-const desktopKeyArg = arg('--desktop') || env.OPENTV_BRAND_DESKTOP || '';
-if (desktopKeyArg && desktopKeyArg !== 'iiclaw' && desktopKeyArg !== 'opentv') {
+// 本仓库统一构建「桌面客户端 · agent智能体封装端」（desktop=opentv）；
+// 所有分站都读取各自主站「系统配置 → 网站信息」中的独立站点名称与独立 Favicon。
+const desktopKeyArg = arg('--desktop') || env.OPENTV_BRAND_DESKTOP || 'opentv';
+if (desktopKeyArg !== 'iiclaw' && desktopKeyArg !== 'opentv') {
   console.error(`[branding-sync] --desktop must be "iiclaw" or "opentv", got: ${desktopKeyArg}`);
   process.exit(1);
 }
-const desktopKey = isIiclawMainSite ? (desktopKeyArg || 'opentv') : '';
+const desktopKey = desktopKeyArg;
 const slug = validSlug(arg('--slug') || env.OPENTV_BRAND_SLUG || '');
 const appId = validAppId(arg('--app-id') || env.OPENTV_BRAND_APP_ID || `cn.${slug}.opentv`);
 const scheme = validScheme(arg('--scheme') || env.OPENTV_BRAND_SCHEME || `${slug}-opentv`);
@@ -171,14 +170,14 @@ async function main() {
   // 「系统配置 → 网站信息」 so both clients install side by side.
   if (desktopKey) {
     const entry = siteConfig?.desktopClients?.[desktopKey];
-    const dedicatedName = String(entry?.name || (siteConfig?.desktopClient === desktopKey ? siteConfig.siteName : '') || '').trim();
-    const dedicatedFavicon = String(entry?.favicon || (siteConfig?.desktopClient === desktopKey ? siteConfig.siteFavicon : '') || '').trim();
+    const dedicatedName = String(entry?.name || (siteConfig?.desktopClient === desktopKey ? siteConfig.siteName : '') || siteConfig?.siteName || '').trim();
+    const dedicatedFavicon = String(entry?.favicon || (siteConfig?.desktopClient === desktopKey ? siteConfig.siteFavicon : '') || siteConfig?.siteFavicon || '').trim();
     if (!dedicatedName) {
       fail(`主站「网站信息」未配置桌面客户端 ${desktopKey} 的独立站点名称，已停止打包（请在超级管理员后台填写后再打包）。`);
     }
     siteConfig.siteName = dedicatedName;
-    if (!dedicatedFavicon) {
-      console.warn(`[branding-sync] 主站「网站信息」未配置桌面客户端 ${desktopKey} 的独立 Favicon，使用站点 LOGO 作为兜底图标。`);
+    if (!entry?.favicon) {
+      console.warn(`[branding-sync] 主站「网站信息」未配置桌面客户端 ${desktopKey} 的独立 Favicon，使用站点 Favicon / LOGO 作为兜底图标。`);
     }
     siteConfig.siteFavicon = dedicatedFavicon || siteConfig.siteLogo || '';
   }
