@@ -80,7 +80,7 @@ jobs:
       - name: Build application
         shell: bash
         run: npm --prefix desktop run build
-      - name: Package macOS app, DMG and ZIP
+      - name: Package macOS app (DMG only)
         shell: bash
         working-directory: desktop
         env:
@@ -102,6 +102,3 @@ jobs:
           retention-days: 7
           path: |
             desktop/release/*.dmg
-            desktop/release/*.zip
-            desktop/release/*.blockmap
-            desktop/release/latest-mac.yml
