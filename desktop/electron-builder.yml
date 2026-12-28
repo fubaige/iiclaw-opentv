@@ -88,9 +88,9 @@ mac:
   gatekeeperAssess: false
   target:
     - target: dmg
-    - target: zip
 
 dmg:
+  writeUpdateInfo: false
   contents:
     - x: 130
       y: 220
